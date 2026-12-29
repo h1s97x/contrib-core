@@ -33,9 +33,13 @@ it(
       expect(action).toContain("days: ${{ inputs.days }}");
       expect(action).toContain("base_url: ${{ inputs.base_url }}");
       expect(action).toContain("svg_out_path: ${{ inputs.svg_out_path }}");
-      expect(
-        fs.readFileSync(path.join(shellDir, "README.md"), "utf8"),
-      ).toContain("cnb_token");
+      const readme = fs.readFileSync(path.join(shellDir, "README.md"), "utf8");
+      expect(readme).toContain("cnb_token");
+      expect(readme).not.toContain("Create this mirror separately");
+      expect(readme).not.toContain("this shell's workflow can run");
+      // Shells are read-only generated channels; a scheduled preview workflow
+      // that pushes only to GitHub would make the two mirrors drift forever.
+      expect(fs.existsSync(path.join(shellDir, ".github"))).toBe(false);
     } finally {
       fs.rmSync(out, { recursive: true, force: true });
     }

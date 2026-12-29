@@ -75,6 +75,11 @@ for (const g of shellTargets) {
     }
   }
 
+  const workflowsDir = path.join(dir, ".github", "workflows");
+  if (fs.existsSync(workflowsDir) && fs.readdirSync(workflowsDir).length > 0) {
+    problems.push("unexpected shell workflow");
+  }
+
   const size = fs.existsSync(light) ? fs.statSync(light).size : 0;
   rows.push(
     `${problems.length ? "FAIL" : "PASS"} ${g.name.padEnd(14)} ${String(size).padStart(7)}B  ${problems.join("; ")}`,

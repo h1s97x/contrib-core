@@ -84,7 +84,7 @@ contrib-core/                       # 唯一可写仓库
 
 ### 2.3 分发仓库的硬约束
 
-1. 只允许 5 类文件：`action.yml`、README、CONTRIBUTING、LICENSE、可选预览 workflow。不含 `src/`、不含 CI 逻辑、不含凭据。
+1. 只允许 4 类文件：`action.yml`、README、CONTRIBUTING、LICENSE（外加 core 离线生成的预览 SVG）。不含 `src/`、不含 shell 自有 CI / 定时任务、不含凭据：定时任务若只在 GitHub 一侧提交预览，会让 GitHub 与 CNB main 持续漂移，并使发布脚本无法快进推送。
 2. README / CONTRIBUTING 顶部固定声明：**本仓库是只读分发通道，问题与 PR 请提到 `contrib-core`**；配 issue 模板重定向。
 3. 不接受手工提交；发布脚本若发现远端存在非机器人提交，应报警而不是覆盖。
 4. `uses:` 指向 `contrib-core@vX.Y.Z`（不可变 tag），**禁止 `@main`**。

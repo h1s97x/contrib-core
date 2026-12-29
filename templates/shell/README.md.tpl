@@ -19,9 +19,11 @@
 from a fixed 53×7 sample grid by `contrib-core`; no API token is needed to view
 them. Regenerate with `bun run demo:shells` in the core repo.
 
-CNB: `{{SHELL_CNB_PATH}}`. GitHub mirror: `{{SHELL_REPO}}`. {{MIRROR_NOTE}}
-`action.yml` points at the core mirror `{{CORE_REPO}}`, which must exist before
-this shell's workflow can run.
+CNB: `{{SHELL_CNB_PATH}}`. GitHub mirror: `{{SHELL_REPO}}`.
+`action.yml` points at the core repository `{{CORE_REPO}}`, which must exist
+before this shell can run. There is no scheduled workflow in this repository:
+previews are refreshed only when core publishes a new release, so CNB and
+GitHub stay on the same commit.
 
 This repository is a **thin shell**. It contains no game code: it fixes
 `renderer: {{GAME}}` and forwards every other input to the shared

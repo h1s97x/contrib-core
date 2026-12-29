@@ -62,13 +62,7 @@ for (const game of shellTargets) {
     CORE_REPO,
     CORE_URL,
     CORE_REF: coreRef,
-    MIRROR_NOTE:
-      "Create this mirror separately to use the shell as a GitHub Action.",
     SHELL_REPO: `${owner}/${name}`,
-    CONTINUE_ON_ERROR:
-      game.status === "planned"
-        ? "continue-on-error: true"
-        : "# game is ready; fail the workflow on real errors",
   };
 
   for (const file of templates) {
