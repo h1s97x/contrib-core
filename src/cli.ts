@@ -37,6 +37,19 @@ const main = async () => {
   const read = (name: string) =>
     first(flag(name), getPluginSetting(name), getInput(name));
 
+  const readMetric = (raw: string | undefined): "score" | "commit" => {
+    const value = (raw ?? "score").trim().toLowerCase();
+    if (value === "score" || value === "commit") return value;
+    throw new Error(`invalid metric "${raw}" (expected score | commit)`);
+  };
+
+  const readDays = (raw: string | undefined): number => {
+    const value = Number(raw ?? 365);
+    if (!Number.isInteger(value) || value <= 0)
+      throw new Error(`invalid days "${raw}" (expected a positive integer)`);
+    return value;
+  };
+
   const platformRaw = read("platform") ?? "github";
   if (!isPlatform(platformRaw))
     throw new Error(
@@ -75,9 +88,8 @@ const main = async () => {
       ...tokenByPlatform[platform],
     ) ?? "";
 
-  const metric = read("metric") === "commit" ? "commit" : "score";
-  const daysRaw = Number(read("days") ?? 365);
-  const days = Number.isFinite(daysRaw) && daysRaw > 0 ? daysRaw : 365;
+  const metric = readMetric(read("metric"));
+  const days = readDays(read("days"));
   const baseUrl = read("base_url") || undefined;
   const renderer: RendererName = resolveRenderer(
     read("renderer") ?? read("game"),
@@ -106,6 +118,11 @@ const main = async () => {
     .map((x) => x.trim())
     .filter(Boolean);
 
+  if (outputsRaw.length === 0)
+    throw new Error(
+      "no output configured (set --output, INPUT_OUTPUTS, or PLUGIN_OUTPUT/PLUGIN_OUTPUTS)",
+    );
+
   const source: Source =
     platform === "github"
       ? { platform, username, githubToken: token, baseUrl }
@@ -118,16 +135,24 @@ const main = async () => {
     platform === "github" ? "default" : platform,
     renderer,
   );
+  outputs.forEach((out, i) => {
+    if (!out) {
+      throw new Error(
+        `invalid output entry "${outputsRaw[i]}" (expected a path ending in .svg, optionally followed by ?options or {json})`,
+      );
+    }
+  });
 
   const results = await generateAnimation(source, outputs);
 
   outputs.forEach((out, i) => {
     const result = results[i];
-    if (out?.filename && result) {
-      console.log(`writing to ${out.filename}`);
-      fs.mkdirSync(path.dirname(out.filename), { recursive: true });
-      fs.writeFileSync(out.filename, result);
+    if (!out || !result) {
+      throw new Error(`renderer returned no SVG for output "${outputsRaw[i]}"`);
     }
+    console.log(`writing to ${out.filename}`);
+    fs.mkdirSync(path.dirname(out.filename), { recursive: true });
+    fs.writeFileSync(out.filename, result);
   });
 };
 

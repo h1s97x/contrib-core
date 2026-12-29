@@ -59,6 +59,11 @@ globally, or per output with `?renderer=<name>` (the per-output value wins).
   motion is a soft shimmer plus a gentle pulse on the busiest days. It carries
   both light and dark themes in one SVG and skips the solver entirely.
 
+The eight arcade game renderers listed under [Architecture](#architecture-core--thin-shells)
+(`pacman`, `breakout`, `galaga`, `puzzle-bobble`, `bomberman`, `minesweeper`,
+`snake`, `tetris`) are also registered; select any of them with `renderer` or
+`?renderer=`.
+
 `mosaic` defaults to its own `mosaic` / `mosaic-dark` palettes; any other
 `?palette=` still works. A `-dark` palette produces a dark-only SVG for
 `<picture>`, otherwise the single file switches theme by itself.
@@ -100,9 +105,17 @@ bun run scaffold                                   # writes shells/
 bun scripts/scaffold-shells.ts --out=/tmp/shells --owner=<your-name>
 ```
 
-`scripts/create-shell-repos.sh` creates the core repo plus the seven new shell
-repos on CNB and pushes their initial contents. It needs a `CNB_TOKEN` with
-`group-resource:rw`. The snake repo is renamed rather than recreated, and the
+Publish all eight shells for an immutable core tag with:
+
+```bash
+CORE_REF=v3.6.0 bash scripts/publish-shells.sh
+```
+
+The script requires both `CNB_TOKEN` and `GITHUB_TOKEN` and aborts before
+rendering anything if either is missing, so a release cannot silently update
+only one mirror. It scaffolds the shells, renders their previews, runs
+`verify:shells` against the exact `CORE_REF`, then pushes both mirrors. The
+snake shell is the renamed `contrib-snake` repository, not a new repo, and the
 GitHub mirror `h1s97x/contrib-core` must exist before the shells' `uses:` lines
 resolve.
 
@@ -262,7 +275,7 @@ main:
 | `token`     | platform token (`CNB_TOKEN` is injected in CNB pipelines)             | —           |
 | `days`      | contribution window in days                                           | `365`       |
 | `metric`    | `score` / `commit` (CNB only)                                         | `score`     |
-| `renderer`  | `snake` / `mosaic`                                                    | `snake`     |
+| `renderer`  | any registered renderer: `snake` / `mosaic` / `pacman` / `breakout` / `galaga` / `puzzle-bobble` / `bomberman` / `minesweeper` / `tetris` | `snake`     |
 | `theme`     | `light` / `dark` / `both`                                             | `both`      |
 | `output`    | base output file; `both` also writes `<name>-dark.svg`                | `snake.svg` |
 | `outputs`   | multi-line output list with query options; overrides `theme`/`output` | —           |
@@ -345,11 +358,12 @@ bun run demo:shells   # regenerate the 8 shell preview pairs
 
 ## Verification
 
-`npx tsc --noEmit`, `prettier -c` and 86 offline `bun test` cases pass. Every
-shell is smoke-checked with `bun run verify:shells`: both SVGs exist, the first
-frame keeps all 371 cells, README links are local, and `action.yml` pins an
-immutable core tag. Running these checks is part of the `tag_push` publish
-pipeline.
+`bun run type`, `bun run lint` and the offline `bun test` suite (all platform
+API calls are mocked) pass. Every shell is smoke-checked with
+`bun run verify:shells`: both SVGs exist, the first frame keeps all 371 cells,
+README links are local, and `action.yml` pins an immutable core tag — during
+publishing it must match the exact `CORE_REF`. Running these checks is part of
+the `tag_push` publish pipeline.
 
 ## Implementation
 

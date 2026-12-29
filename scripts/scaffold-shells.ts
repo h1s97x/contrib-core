@@ -46,6 +46,8 @@ const templates = walk(templateDir);
 for (const game of shellTargets) {
   const name = shellName(game.name);
   const target = path.join(outDir, name);
+  // 重新生成前先清空，避免模板删除文件后旧产物被静默带入分发仓库。
+  fs.rmSync(target, { recursive: true, force: true });
   const values: Record<string, string> = {
     SHELL_NAME: name,
     SHELL_CNB_PATH: game.shellRepo,

@@ -42,6 +42,16 @@ it("should parse filename", () => {
   ).toHaveProperty("filename", "/a/b/{[-1].svg?.gif.svg");
 });
 
+it("should reject unknown palettes instead of silently using the default", () => {
+  expect(() => parseEntry("out.svg?palette=not-a-palette")).toThrow(
+    /unsupported palette "not-a-palette"/,
+  );
+  expect(() => parseEntry("out.svg?palette=")).toThrow(/unsupported palette/);
+  expect(() => parseEntry("out.svg", "not-a-palette" as never)).toThrow(
+    /unsupported palette/,
+  );
+});
+
 [
   // default
   "path/to/out.svg",

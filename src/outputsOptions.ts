@@ -51,12 +51,18 @@ export const parseEntry = (
   // 色板由 renderer 自己声明，不需要在这里为每种皮肤写特判
   const paletteName =
     sp.get("palette") ?? renderers[renderer].defaultPalette ?? defaultPalette;
+  if (!Object.prototype.hasOwnProperty.call(palettes, paletteName)) {
+    throw new Error(
+      `unsupported palette "${paletteName}" (available: ${Object.keys(palettes).join(" | ")})`,
+    );
+  }
+  const palette = palettes[paletteName as keyof typeof palettes];
 
   const drawOptions: DrawOptions = {
     sizeDotBorderRadius: 0,
     sizeCell: 16,
     sizeDot: 12,
-    ...(palettes[paletteName as keyof typeof palettes] ?? palettes.default),
+    ...palette,
   };
   const animationOptions: AnimationOptions = {
     stepDurationMs: 100,

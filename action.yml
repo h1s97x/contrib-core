@@ -70,7 +70,7 @@ runs:
   steps:
     - uses: oven-sh/setup-bun@v2
       with:
-        bun-version: latest
+        bun-version: 1.3.12
     - run: bun "${{ github.action_path }}/src/cli.ts"
       shell: bash
       env:

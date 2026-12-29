@@ -1,6 +1,9 @@
 name: main
 
-on: [push, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
@@ -14,8 +17,6 @@ jobs:
       - run: bun run type
       - run: bun run lint
       - run: bun test
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   test-action:
     runs-on: ubuntu-latest
@@ -39,9 +40,14 @@ jobs:
           renderer: mosaic
           outputs: |
             dist/mosaic-by-input.svg
-      - name: ensure generated files exist
+      - name: ensure generated files are real SVGs
         run: |
-          test -f dist/github-contribution-grid-snake.svg
-          test -f dist/github-contribution-grid-snake-dark.svg
-          test -f dist/github-contribution-grid-mosaic.svg
-          test -f dist/mosaic-by-input.svg
+          for file in \
+            dist/github-contribution-grid-snake.svg \
+            dist/github-contribution-grid-snake-dark.svg \
+            dist/github-contribution-grid-mosaic.svg \
+            dist/mosaic-by-input.svg; do
+            test -s "$file"
+            grep -q '<svg' "$file"
+            test "$(wc -c < "$file")" -gt 1000
+          done

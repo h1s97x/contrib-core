@@ -75,7 +75,7 @@ contrib-core/                       # 唯一可写仓库
   src/__tests__/                    #   85 测试 + SVG 快照（不变式：首帧 371 格、体积、双主题）
   templates/shell/*.tpl             #   分发产物模板
   scripts/scaffold-shells.ts        #   渲染 8 份分发内容（现有）
-  scripts/publish-shells.sh         #   发布到 8 个分发仓库（待实现，由现有 create-shell-repos.sh 改造）
+  scripts/publish-shells.sh         #   发布到 8 个分发仓库（已实现）
   .cnb.yml / .github/workflows/     #   唯一一套 CI
   shells/                           #   本地派生产物，.gitignore 忽略，不进版本库
 ```
@@ -102,7 +102,7 @@ contrib-core/                       # 唯一可写仓库
 | 4 发版 | 每个分发仓库打自己的 tag / release；单仓库失败不中断其余，可重跑 |
 | 5 记录 | 输出「游戏 → core 版本」兼容表，供回滚与排障 |
 
-工程要点（现有 `scripts/create-shell-repos.sh` 已经踩过并解决了大部分）：幂等（无 diff 跳过）、逐仓库失败隔离、`git -c commit.gpgsign=false` 绕过平台 GPG 签名钩子、用一次性 `http.extraHeader` 传 Basic 凭据而不写进 URL 或 `.git/config`、`create-repo` 返回 201 空响应用 `get-by-id` 复核。改造重点是**把"一次性建仓"变成"按 tag 重复发布"**，并注入版本号。
+工程要点（已由 `scripts/publish-shells.sh` 继承）：幂等（无 diff 跳过）、逐仓库失败隔离、`git -c commit.gpgsign=false` 绕过平台 GPG 签名钩子、用一次性 `http.extraHeader` 传 Basic 凭据而不写进 URL 或 `.git/config`。发布要求 CNB 与 GitHub 两端凭据齐备，缺任一端直接失败，避免只更新一侧镜像。
 
 ### 2.5 版本与故障半径
 
@@ -197,4 +197,4 @@ contrib-core/                       # 唯一可写仓库
 7. [x] 清理 `/workspace` 过时改动、归档说明与文档迁移；[ ] 更新 `contrib-core` 仓库描述为「唯一开发仓库」。
 8. [ ] 清理旧 `todo.md` 收尾项；**轮换所有在对话里明文出现过的令牌**。
 
-> 本文档位于本地工作区，尚未提交；远端落地进度以本节为准。
+> 本文档已随 core 仓库提交并持续维护；远端落地进度以本节与仓库提交历史为准。

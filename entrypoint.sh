@@ -13,7 +13,7 @@ output="${PLUGIN_OUTPUT:-snake.svg}"
 renderer="${PLUGIN_RENDERER:-${PLUGIN_GAME:-snake}}"
 
 if [ -z "$username" ]; then
-  echo "contribution-snake: 未设置 'username'（也可在本仓库中回退到 CNB_BUILD_USER）" >&2
+  echo "contrib-core: 未设置 'username'（也可在本仓库中回退到 CNB_BUILD_USER）" >&2
   exit 1
 fi
 
@@ -46,11 +46,13 @@ if [ -z "${PLUGIN_OUTPUTS:-}" ]; then
       args+=(--output="${dark_output}?palette=${dark_palette}")
       ;;
     *)
-      echo "contribution-snake: 无效的 theme '$theme'（应为 light|dark|both）" >&2
+      echo "contrib-core: 无效的 theme '$theme'（应为 light|dark|both）" >&2
       exit 1
       ;;
   esac
 fi
 
-cd /app
-exec bun src/cli.ts "${args[@]}"
+# Keep the pipeline workspace as cwd: relative output paths must land in the
+# shared build directory, not inside the plugin container's /app.
+APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exec bun "$APP_DIR/src/cli.ts" "${args[@]}"

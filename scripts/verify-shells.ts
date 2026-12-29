@@ -1,14 +1,22 @@
 /**
  * 冒烟检查 8 个壳目录：产物、README 本地引用、action.yml 的不可变引用。
- * 用法：bun scripts/verify-shells.ts [--out=shells]
+ * 用法：bun scripts/verify-shells.ts [--out=shells] [--core-ref=vX.Y.Z]
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { shellTargets } from "../src/games";
+import { CORE_REPO, shellTargets } from "../src/games";
 
 const argv = process.argv.slice(2);
 const outDir = path.resolve(
-  argv.find((a) => a.startsWith("--out="))?.slice(6) ?? "shells",
+  argv.find((a) => a.startsWith("--out="))?.slice("--out=".length) ?? "shells",
+);
+const expectedCoreRef = argv
+  .find((a) => a.startsWith("--core-ref="))
+  ?.slice("--core-ref=".length);
+const escapeRegExp = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const pinnedCoreRef = new RegExp(
+  `- uses: ${escapeRegExp(CORE_REPO)}@v\\d+\\.\\d+\\.\\d+`,
 );
 
 let failed = 0;
@@ -53,8 +61,14 @@ for (const g of shellTargets) {
   if (!fs.existsSync(action)) problems.push("missing action.yml");
   else {
     const text = fs.readFileSync(action, "utf8");
-    if (!/- uses: h1s97x\/contrib-core@v\d+\.\d+\.\d+/.test(text)) {
+    if (!pinnedCoreRef.test(text)) {
       problems.push("core ref not pinned to vX.Y.Z");
+    }
+    if (
+      expectedCoreRef &&
+      !text.includes(`- uses: ${CORE_REPO}@${expectedCoreRef}`)
+    ) {
+      problems.push(`core ref is not ${expectedCoreRef}`);
     }
     if (!text.includes(`renderer: ${g.name}`)) {
       problems.push("renderer not fixed");

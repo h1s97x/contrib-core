@@ -7,11 +7,11 @@
 #
 # 环境变量：
 #   CORE_REF              必填，vX.Y.Z 不可变 tag
-#   CNB_TOKEN             CNB 推送凭据（repo-code:rw）；缺失则跳过 CNB 端
+#   CNB_TOKEN             CNB 推送凭据（repo-code:rw），必填
 #   CNB_TOKEN_USER_NAME   Basic 用户名，默认 cnb
-#   GITHUB_TOKEN          GitHub 推送凭据；缺失则跳过 GitHub 端
+#   GITHUB_TOKEN          GitHub 推送凭据，必填
 #   CNB_GROUP / GH_OWNER  默认 h1s97x/plugins / h1s97x
-set -u
+set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -21,6 +21,14 @@ CORE_REF="${1:-${CORE_REF:-$(git describe --tags --exact-match HEAD 2>/dev/null 
 
 if [[ ! "$CORE_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "::error::CORE_REF must be a vX.Y.Z tag, got '${CORE_REF:-<empty>}'" >&2
+  exit 1
+fi
+
+missing_credentials=()
+if [ -z "${CNB_TOKEN:-}" ]; then missing_credentials+=(CNB_TOKEN); fi
+if [ -z "${GITHUB_TOKEN:-}" ]; then missing_credentials+=(GITHUB_TOKEN); fi
+if [ "${#missing_credentials[@]}" -gt 0 ]; then
+  echo "::error::missing required credentials: ${missing_credentials[*]} (both CNB and GitHub mirrors must be published)" >&2
   exit 1
 fi
 echo "▸ publishing shells for $CORE_REF"
@@ -36,23 +44,13 @@ npx -y bun scripts/render-demo.ts --out=shells --shells >/dev/null || {
   echo "::error::demo rendering failed" >&2
   exit 1
 }
-npx -y bun scripts/verify-shells.ts --out=shells || {
+npx -y bun scripts/verify-shells.ts --out=shells --core-ref="$CORE_REF" || {
   echo "::error::shell verification failed" >&2
   exit 1
 }
 
-cnb_auth=""
-if [ -n "${CNB_TOKEN:-}" ]; then
-  cnb_auth="Authorization: Basic $(printf '%s' "${CNB_TOKEN_USER_NAME:-cnb}:$CNB_TOKEN" | base64 -w0)"
-else
-  echo "⚠ CNB_TOKEN missing — CNB mirrors will be skipped"
-fi
-gh_auth=""
-if [ -n "${GITHUB_TOKEN:-}" ]; then
-  gh_auth="Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
-else
-  echo "⚠ GITHUB_TOKEN missing — GitHub mirrors will be skipped"
-fi
+cnb_auth="Authorization: Basic $(printf '%s' "${CNB_TOKEN_USER_NAME:-cnb}:$CNB_TOKEN" | base64 -w0)"
+gh_auth="Authorization: Basic $(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)"
 
 failures=()
 for dir in "$ROOT"/shells/contrib-arcade-*; do
@@ -73,14 +71,10 @@ for dir in "$ROOT"/shells/contrib-arcade-*; do
           -c user.email="${CNB_COMMITTER_EMAIL:-bot@cnb.cool}" \
           commit --no-gpg-sign -q -m "release: $CORE_REF $name"
     fi
-    if [ -n "$cnb_auth" ]; then
-      git -c http.extraHeader="$cnb_auth" push -q \
-        "https://cnb.cool/$CNB_GROUP/$name.git" main:main
-    fi
-    if [ -n "$gh_auth" ]; then
-      git -c http.extraHeader="$gh_auth" push -q \
-        "https://github.com/$GH_OWNER/$name.git" main:main
-    fi
+    git -c http.extraHeader="$cnb_auth" push -q \
+      "https://cnb.cool/$CNB_GROUP/$name.git" main:main
+    git -c http.extraHeader="$gh_auth" push -q \
+      "https://github.com/$GH_OWNER/$name.git" main:main
   ) || { echo "  ✗ $name"; failures+=("$name"); continue; }
   echo "  ✓ $name → $CORE_REF"
 done

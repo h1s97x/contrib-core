@@ -40,7 +40,8 @@ grid, palettes, all renderers, the CLI, the GitHub Action and the CNB plugin.
 ```
 
 Everything else from the core Action works here too: `platform`, `user_name`,
-`github_token` and the per-output query options (`palette`, `color_dots`,
+`github_token`, `cnb_token`, `gitlab_token`, `metric`, `days`, `base_url`,
+`svg_out_path` and the per-output query options (`palette`, `color_dots`,
 `color_snake`, `renderer`). See the [core README]({{CORE_URL}}#readme).
 
 ## Why a separate channel
