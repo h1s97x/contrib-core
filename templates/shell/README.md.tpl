@@ -21,7 +21,9 @@ them. Regenerate with `bun run demo:shells` in the core repo.
 
 CNB: `{{SHELL_CNB_PATH}}`. GitHub mirror: `{{SHELL_REPO}}`.
 `action.yml` points at the core repository `{{CORE_REPO}}`, which must exist
-before this shell can run. There is no scheduled workflow in this repository:
+before this shell can run. This repository has a generated CNB check pipeline
+(`.cnb.yml`) that only validates the shell files; it never regenerates, commits
+or publishes anything. There is no scheduled workflow in this repository:
 previews are refreshed only when core publishes a new release, so CNB and
 GitHub stay on the same commit.
 

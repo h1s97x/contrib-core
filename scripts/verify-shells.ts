@@ -75,6 +75,21 @@ for (const g of shellTargets) {
     }
   }
 
+  const cnb = path.join(dir, ".cnb.yml");
+  if (!fs.existsSync(cnb)) problems.push("missing .cnb.yml");
+  else {
+    const text = fs.readFileSync(cnb, "utf8");
+    if (!text.includes("name: check")) {
+      problems.push(".cnb.yml missing check pipeline");
+    }
+    if (!text.includes("pull_request:")) {
+      problems.push(".cnb.yml missing pull_request trigger");
+    }
+    if (!text.includes(`renderer: ${g.name}`)) {
+      problems.push(".cnb.yml renderer not fixed");
+    }
+  }
+
   const workflowsDir = path.join(dir, ".github", "workflows");
   if (fs.existsSync(workflowsDir) && fs.readdirSync(workflowsDir).length > 0) {
     problems.push("unexpected shell workflow");

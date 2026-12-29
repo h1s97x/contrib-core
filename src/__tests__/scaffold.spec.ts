@@ -40,6 +40,12 @@ it(
       // Shells are read-only generated channels; a scheduled preview workflow
       // that pushes only to GitHub would make the two mirrors drift forever.
       expect(fs.existsSync(path.join(shellDir, ".github"))).toBe(false);
+      const cnb = fs.readFileSync(path.join(shellDir, ".cnb.yml"), "utf8");
+      expect(cnb).toContain("name: check");
+      expect(cnb).toContain("renderer: snake");
+      expect(cnb).toContain("pull_request:");
+      expect(cnb).toContain("alpine:3.20");
+      expect(cnb).not.toContain("{{");
     } finally {
       fs.rmSync(out, { recursive: true, force: true });
     }

@@ -1,7 +1,8 @@
 # 架构决策：开发集中，分发独立
 
-> 状态：决策已确认（2026-11-15），实现待办。本文是决策记录，不是已完成的实现说明。
+> 状态：决策已确认（2026-11-15）；实现已落地，本文与 CI 规范随仓库持续维护（最近核对 2026-12-30）。
 > 范围：`contrib-*` 系列（8 个街机玩法，以及后续的皮肤与其它 contrib 项目）。
+> CI 统一规范见 [`docs/ci-template.md`](./ci-template.md)；本文说明架构与边界。
 > 一句话：**只有一个仓库用于开发；多个仓库只用于分发，且由 CI 自动生成，禁止手工开发。**
 > 定名（2026-11-15）：唯一开发仓库为**新建的 `contrib-core`**，不沿用 `contrib-snake`；`contrib-snake` 降级为 snake 分发通道。
 
@@ -41,7 +42,7 @@ GitHub Action 以**仓库**为发布单位：一个仓库根目录一份 `action
 
 ### 2.1 运行时分层
 
-以下以 CNB 远端 `h1s97x/plugins/contrib-core@454afc5` 的实际代码为准；最后一轮商定的统一命名与 5 个泛化点尚未推送，不计入。
+当前实现以仓库 HEAD 为准（2026-12-30：`main` 已含统一命名、泛化后的 10 项 renderer 与统一 CNB 检查流水线）；具体提交号见远端历史与 `docs/ci-template.md` 对照表。
 
 | 层 | 位置 | 职责 |
 | --- | --- | --- |
@@ -65,18 +66,21 @@ profile workflow
               → 写 N 个 SVG
 ```
 
-壳的全部实质内容：透传 5 个 inputs、固定 `renderer: breakout`、引用 core。**壳代码量 = 0；开发仓库 ≈ 43 个 TS 文件、85 个测试。**
+壳的全部实质内容：透传 5 个 inputs、固定 `renderer: breakout`、引用 core。**壳代码量 = 0；开发仓库的 TS 源码与测试以 `src/` 为准（当前 98 个离线测试）。**
 
 ### 2.2 目录与所有权
 
 ```
 contrib-core/                       # 唯一可写仓库
   src/                              #   L1–L6 全部源码
-  src/__tests__/                    #   85 测试 + SVG 快照（不变式：首帧 371 格、体积、双主题）
-  templates/shell/*.tpl             #   分发产物模板
-  scripts/scaffold-shells.ts        #   渲染 8 份分发内容（现有）
-  scripts/publish-shells.sh         #   发布到 8 个分发仓库（已实现）
-  .cnb.yml / .github/workflows/     #   唯一一套 CI
+  src/__tests__/                    #   98 个离线测试 + SVG 快照（不变式：首帧 371 格、体积、双主题）
+  templates/shell/*.tpl             #   分发产物模板（含 .cnb.yml.tpl）
+  scripts/scaffold-shells.ts        #   渲染 8 份分发内容
+  scripts/render-demo.ts            #   离线生成预览 SVG
+  scripts/verify-shells.ts          #   逐壳冒烟（产物、README、tag 锁定、.cnb.yml 校验）
+  scripts/publish-shells.sh         #   双端一致性预检 + 发布到 8 个分发仓库
+  .cnb.yml                          #   唯一 CI（统一 lint / typecheck / test 门禁 + 同步 / 发布）
+  docs/ci-template.md               #   18 仓 CI 骨架与 profile 约定
   shells/                           #   本地派生产物，.gitignore 忽略，不进版本库
 ```
 
@@ -84,7 +88,7 @@ contrib-core/                       # 唯一可写仓库
 
 ### 2.3 分发仓库的硬约束
 
-1. 只允许 4 类文件：`action.yml`、README、CONTRIBUTING、LICENSE（外加 core 离线生成的预览 SVG）。不含 `src/`、不含 shell 自有 CI / 定时任务、不含凭据：定时任务若只在 GitHub 一侧提交预览，会让 GitHub 与 CNB main 持续漂移，并使发布脚本无法快进推送。
+1. 只允许分发文件：`action.yml`、README、CONTRIBUTING、LICENSE、离线生成的预览 SVG，以及模板生成的静态校验 `.cnb.yml`。不含 `src/`、不含凭据、不含定时任务：定时任务若只在 GitHub 一侧提交预览，会让 GitHub 与 CNB main 持续漂移，并使发布脚本无法快进推送。`.cnb.yml` 只做只读校验（必填文件、renderer、SVG 规模、README 引用），不生成、不提交、不发布。
 2. README / CONTRIBUTING 顶部固定声明：**本仓库是只读分发通道，问题与 PR 请提到 `contrib-core`**；配 issue 模板重定向。
 3. 不接受手工提交；发布脚本若发现远端存在非机器人提交，应报警而不是覆盖。
 4. `uses:` 指向 `contrib-core@vX.Y.Z`（不可变 tag），**禁止 `@main`**。
@@ -96,13 +100,14 @@ contrib-core/                       # 唯一可写仓库
 
 | 步骤 | 动作 |
 | --- | --- |
-| 1 验证 | `tsc --noEmit`、prettier、85 测试、9 张 SVG 快照 + 首帧 371 格断言 |
+| 1 验证 | `bun run lint`（含 prettier 检查）、`bun run type`（`tsc --noEmit`）、`bun test`（98 个离线测试 + SVG 快照、首帧 371 格断言） |
 | 2 渲染 | `bun run scaffold`，把 `CORE_REF=vX.Y.Z`、游戏名、状态注入模板，生成 8 份内容 |
-| 3 推送 | 逐仓库 `git add -A` → 无 diff 则跳过 → `--no-gpg-sign` 提交 → push 到 CNB 与 GitHub 两端 |
-| 4 发版 | 每个分发仓库打自己的 tag / release；单仓库失败不中断其余，可重跑 |
-| 5 记录 | 输出「游戏 → core 版本」兼容表，供回滚与排障 |
+| 3 冒烟 | `render-demo.ts --shells` 与 `verify-shells.ts`：逐壳检查产物、首帧 371 格、README 本地引用、core tag 锁定、生成 `.cnb.yml` |
+| 4 预检 | 读取 8 个壳在 CNB 与 GitHub 的 `main`：任一缺失或不一致即整体拒绝推送，避免单边推进造成漂移 |
+| 5 推送 | 逐仓库 `git add -A` → 无 diff 则跳过 → `--no-gpg-sign` 提交 → push 到 CNB 与 GitHub 两端 |
+| 6 记录 | 输出「游戏 → core 版本」兼容表，供回滚与排障；分发仓库自身 tag / release 不在脚本内自动创建 |
 
-工程要点（已由 `scripts/publish-shells.sh` 继承）：幂等（无 diff 跳过）、逐仓库失败隔离、`git -c commit.gpgsign=false` 绕过平台 GPG 签名钩子、用一次性 `http.extraHeader` 传 Basic 凭据而不写进 URL 或 `.git/config`。发布要求 CNB 与 GitHub 两端凭据齐备，缺任一端直接失败，避免只更新一侧镜像。
+工程要点（已由 `scripts/publish-shells.sh` 实现）：幂等（无 diff 跳过）、逐仓库失败隔离、`git -c commit.gpgsign=false` 绕过平台 GPG 签名钩子、用一次性 `http.extraHeader` 传 Basic 凭据而不写进 URL 或 `.git/config`。发布要求 CNB 与 GitHub 两端凭据齐备，缺任一端直接失败，避免只更新一侧镜像；推前预检还要求两端 `main` 已对齐（`SHELLS_DIR` 可覆盖，便于离线测试）。
 
 ### 2.5 版本与故障半径
 
@@ -155,7 +160,7 @@ contrib-core/                       # 唯一可写仓库
 
 想象一家**中央厨房**，和 8 个**门头招牌**。
 
-厨房负责一切"做菜"的事：去 GitHub / CNB / GitLab 采购（取回一年的贡献记录）、洗切摆盘（整理成固定的日历格子）、定灶台和出餐标准（画面、明暗配色、动画、每张图一上来就得是完整的）、质检（85 项检查），还要对接三个外卖平台。
+厨房负责一切"做菜"的事：去 GitHub / CNB / GitLab 采购（取回一年的贡献记录）、洗切摆盘（整理成固定的日历格子）、定灶台和出餐标准（画面、明暗配色、动画、每张图一上来就得是完整的）、质检（98 项检查），还要对接三个外卖平台。
 
 8 个门头只写着"本店卖贪吃蛇""本店卖打砖块"。**门头里没有厨房，也不设办公室**：所有研发、改菜谱、反馈、投诉都回厨房处理；门头是每次厨房出新版本时，由机器自动印好、自动挂上去的，人不去手改。
 
@@ -172,29 +177,27 @@ contrib-core/                       # 唯一可写仓库
 
 ## 4. 现状与落地清单
 
-### 现状（2026-11-16，产物落地后核对）
+### 现状（2026-12-30 核对）
 
-- **CNB `h1s97x/plugins/contrib-core` 是唯一开发仓库**：`main` = `b1579cf`，`package.json` 版本 `3.6.0`；GitHub 镜像同 HEAD。
-- **首个不可变 tag `v3.6.0` 双端存在**，8 个壳的 `action.yml` 引用 `h1s97x/contrib-core@v3.6.0`。
-- **9 个仓库在 CNB / GitHub 双端 `main` HEAD 逐仓库一致**（core `b1579cf` + 8 个壳）。
-- **每个仓库自带产物**：core 根目录 `demo.svg` / `demo-dark.svg`；8 个壳各自 `<game>.svg` / `<game>-dark.svg`（30–115KB，明暗两份）。全部由 `scripts/render-demo.ts` 用固定种子的 53×7 样本网格离线生成，无需任何 API 凭据。
-- **README 已内嵌本地预览**：core 与 8 个壳都用 `<picture>` 指向仓库内 SVG，不再引用外部 profile 仓库；新增「Generated artifacts」「Verification」章节与生成命令。
-- **测试结果**：core `tsc --noEmit` 0 错、prettier 全通过、**86 个离线测试通过**（`bun test`，3 快照）；修掉产物 `<desc>` 里的旧仓库名后，16 个 SVG 快照同步更新。`scripts/verify-shells.ts` 逐壳冒烟 **8/8 PASS**（产物存在、首帧 371 格、README 本地引用、core tag 锁定）。
-- **生成与验证已纳入发布流水线**：`publish-shells.sh` 在 scaffold 后依次执行 `demo:shells` 与 `verify:shells`，通过后才推双端；`package.json` 暴露 `demo` / `demo:shells` / `verify:shells`。
-- **旧仓库**：7 个 `arcade-*` 已由用户手动删除（404）；`contrib-snake` 保留（含 5 个 open issue 与 30 个历史提交）。此前归档 / 删除尝试因缺 `repo-manage:rw` / `repo-delete:rw` 返回 403，未绕过。
-- **CI**：`main.push` 的 git-sync 成功；`v3.6.0` 的首次 `tag_push` 发布 job 仍是历史 error（旧脚本非快进），修复已在 `main`，下个 tag 生效。
-- **`contrib-snake` 已定位为历史归档仓库**：过时的壳化改动已撤销，README 顶部加了迁移说明，5 个 open issue 与 30 个历史提交保留。架构决策文档已迁入本仓库 `docs/architecture.md`。
-- 令牌：本轮复用双端凭据完成推送，临时文件已删除、未写入仓库；**建议轮换所有在对话里明文出现过的令牌**。
+- **CNB `h1s97x/plugins/contrib-core` 是唯一开发仓库**，也是唯一 CI 入口：校验流水线为统一 `lint / typecheck / test`（profile `bun`），GitHub Actions 校验 workflow 已移除；push 到 `main` 经 `sync-to-github` 同步到 GitHub 镜像。
+- **分发通道**：8 个 `contrib-arcade-<game>` 壳仓库 + 历史渠道仓库 `contrib-snake`（**未归档**，仍为 snake 分发通道；README 顶部旧 Archived 提示为过期信息，本轮清理）。壳内只读产物与模板生成文件保持一致，引用 `contrib-core@v3.6.0`。
+- **产物与预览**：core 根目录 `demo.svg` / `demo-dark.svg`；8 个壳各自 `<game>.svg` / `<game>-dark.svg`，全部由 `scripts/render-demo.ts` 固定种子离线生成，无需外部凭据。
+- **README 内嵌本地预览**：core 与 8 个壳都用 `<picture>` 指向仓库内 SVG，并带生成/验证说明。
+- **测试与校验**：core `bun run type` 0 错、`bun test` **98 个离线测试通过**（含新增发布预检测试与 scaffold `.cnb.yml` 断言）；`verify-shells.ts` 校验 8 壳产物、首帧 371 格、README 引用、tag 锁定和 `.cnb.yml` 结构。
+- **发布流水线**：`tag_push` 触发镜像构建与 `publish-shells.sh`（先 lint/typecheck/test，再 scaffold → render → verify → 双端预检 → 双端推送）；推送前要求双端 `main` 一致，避免单边推进。
+- **CI 规范**：18 个仓库的骨架、profile 与覆盖项见 `docs/ci-template.md`；`.github/workflows` 校验类 workflow 已清理，仅保留承担 GitHub Release 职责的 tag workflow（core 自身无剩余 GitHub workflow）。
+- **历史遗留**：早期 `arcade-*` 旧仓库已删除；`v3.6.0` 首次 `tag_push` 因旧脚本非快进失败的历史问题已修复，待下一个 tag 完整验证发布链路。
+- 令牌：本轮未在仓库写入任何凭据；**仍建议轮换所有历史对话中明文出现过的令牌**。
 
 ### 落地清单（剩余）
 
 1. [x] 架构定名、core 归位、9 个仓库双端就位。
 2. [x] 打 `v3.6.0` tag，模板与壳引用改为不可变 tag。
-3. [x] 新增 `publish-shells.sh` 与 `.cnb.yml` 的 `tag_push` 发布流水线。
-4. [x] 删除 7 个旧 `arcade-*` 仓库（`contrib-snake` 按用户决定保留）。
-5. [x] 全量测试（86）、逐壳冒烟（8/8）、每仓库离线产物与 README 内嵌预览。
-6. [ ] 用下一个 tag 触发一次完整 `tag_push`，验证自动发布链路（含产物生成与冒烟门禁）。
-7. [x] 清理 `/workspace` 过时改动、归档说明与文档迁移；[ ] 更新 `contrib-core` 仓库描述为「唯一开发仓库」。
-8. [ ] 清理旧 `todo.md` 收尾项；**轮换所有在对话里明文出现过的令牌**。
+3. [x] 新增 `publish-shells.sh` 与 `.cnb.yml` 的 `tag_push` 发布流水线（含双端一致性预检）。
+4. [x] 删除 7 个旧 `arcade-*` 仓库。
+5. [x] 全量离线测试（98）、逐壳冒烟（8/8）、每仓库离线产物与 README 内嵌预览。
+6. [ ] 用下一个 tag 触发一次完整 `tag_push`，验证自动发布链路（含产物生成、冒烟与双端预检门禁）。
+7. [x] 清理过时改动与文档迁移；更新架构文档与 CI 治理文档。
+8. [x] 清理旧 `todo.md` 收尾项；[ ] 用户侧轮换所有在历史对话里明文出现过的令牌。
 
 > 本文档已随 core 仓库提交并持续维护；远端落地进度以本节与仓库提交历史为准。
