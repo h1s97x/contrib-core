@@ -88,7 +88,7 @@ main:
 | --- | --- |
 | `gh-readme-card` | `lint` 额外跑 `npm run format:check`；无 `build` 脚本，省略 `build` |
 | `mcd-readme-cards` | 无 `lint` 脚本，省略 `lint` 并把 `npm ci` 移到 `typecheck`；`test` 内置 build，`build` 仍单独保留验证 |
-| `action-gh-social-graph` | 标准四阶段齐全（`npm run build` 为 ncc 打包） |
+| `action-gh-social-graph` | 标准四阶段齐全（`npm run build` 为 ncc 打包，随后 `git diff --exit-code -- dist` 校验跟踪的 `dist/` 与源码一致） |
 
 ### 3.2 `bun`
 
@@ -167,7 +167,7 @@ test -s /tmp/mcd-annual-review.html
 | --- | --- | --- |
 | `gh-readme-card` | `node-npm` | lint 额外 `format:check`；无 build |
 | `mcd-readme-cards` | `node-npm` | 无 lint（省略）；typecheck/test/build |
-| `action-gh-social-graph` | `node-npm` | 标准四阶段；保留 sync / tag release / PR 与 issue 自动分配 |
+| `action-gh-social-graph` | `node-npm` | 标准四阶段 + `git diff --exit-code -- dist`；保留 sync / tag release / PR 与 issue 自动分配 |
 | `gh-repo-visualize` | `go` | `go vet` + `go test` + `go build -o /tmp/...` |
 | `git-sync` | `shell` | `sh -n` + CRLF awk；`tests/smoke.sh`；发布 job 保留同样 lint/test |
 | `git-sync-composite` | `shell` | `bash -n`；`bash test.sh` |
