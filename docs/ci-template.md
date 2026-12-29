@@ -59,7 +59,7 @@ main:
 - **Stage 命名**：固定使用 `lint` → `typecheck` → `test` → `build`，按顺序执行；
   仓库用不到的步骤可以省略，但名称不能改写（例如 Go 的 `go vet` 放在 `lint`，
   Shell 的语法检查放在 `lint`）。
-- **依赖安装只做一次**：`npm ci` / `bun install` / `apk add` 写在第一个实际执行
+- **依赖安装只做一次**：`npm ci` / `bun install --frozen-lockfile` / `apk add` 写在第一个实际执行
   的 stage；省略 `lint` 时把安装挪到 `typecheck`。
 - **超时**：CNB 没有 pipeline 级 timeout，统一在每个 stage/job 上写
   `timeout: 30m`（CNB 默认 2h、上限 12h）。
@@ -95,7 +95,7 @@ main:
 ### 3.2 `bun`
 
 - 镜像：`oven/bun:1.3`
-- `lint`：`bun install` 后 `bun run lint`
+- `lint`：`bun install --frozen-lockfile`（仓库跟踪 `bun.lock`）后 `bun run lint`
 - `typecheck`：`bun run type`
 - `test`：`bun test`
 - `build`：无构建脚本，省略（Docker 插件镜像仍由各自 `tag_push` 流水线构建）
