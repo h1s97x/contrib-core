@@ -1,6 +1,5 @@
 # contrib-core
 
-[![GitHub Workflow Status](https://img.shields.io/github/actions/workflow/status/h1s97x/contrib-core/main.yml?label=action&style=flat-square)](https://github.com/h1s97x/contrib-core/actions/workflows/main.yml)
 [![GitHub release](https://img.shields.io/github/release/h1s97x/contrib-core.svg?style=flat-square)](https://github.com/h1s97x/contrib-core/releases/latest)
 ![type definitions](https://img.shields.io/npm/types/typescript?style=flat-square)
 ![code style](https://img.shields.io/badge/code_style-prettier-ff69b4.svg?style=flat-square)

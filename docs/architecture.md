@@ -80,7 +80,7 @@ contrib-core/                       # 唯一可写仓库
   scripts/verify-shells.ts          #   逐壳冒烟（产物、README、tag 锁定、.cnb.yml 校验）
   scripts/publish-shells.sh         #   双端一致性预检 + 发布到 8 个分发仓库
   .cnb.yml                          #   唯一 CI（统一 lint / typecheck / test 门禁 + 同步 / 发布）
-  docs/ci-template.md               #   18 仓 CI 骨架与 profile 约定
+  docs/ci-template.md               #   17 仓 CI 骨架与 profile 约定
   shells/                           #   本地派生产物，.gitignore 忽略，不进版本库
 ```
 
@@ -185,7 +185,7 @@ contrib-core/                       # 唯一可写仓库
 - **README 内嵌本地预览**：core 与 8 个壳都用 `<picture>` 指向仓库内 SVG，并带生成/验证说明。
 - **测试与校验**：core `bun run type` 0 错、`bun test` **98 个离线测试通过**（含新增发布预检测试与 scaffold `.cnb.yml` 断言）；`verify-shells.ts` 校验 8 壳产物、首帧 371 格、README 引用、tag 锁定和 `.cnb.yml` 结构。
 - **发布流水线**：`tag_push` 触发镜像构建与 `publish-shells.sh`（先 lint/typecheck/test，再 scaffold → render → verify → 双端预检 → 双端推送）；推送前要求双端 `main` 一致，避免单边推进。
-- **CI 规范**：18 个仓库的骨架、profile 与覆盖项见 `docs/ci-template.md`；`.github/workflows` 校验类 workflow 已清理，仅保留承担 GitHub Release 职责的 tag workflow（core 自身无剩余 GitHub workflow）。
+- **CI 规范**：17 个仓库的骨架、profile 与覆盖项见 `docs/ci-template.md`；`.github/workflows` 校验类 workflow 已清理，仅保留承担 GitHub Release 职责的 tag workflow（core 自身无剩余 GitHub workflow）。
 - **历史遗留**：早期 `arcade-*` 旧仓库已删除；`v3.6.0` 首次 `tag_push` 因旧脚本非快进失败的历史问题已修复，待下一个 tag 完整验证发布链路。
 - 令牌：本轮未在仓库写入任何凭据；**仍建议轮换所有历史对话中明文出现过的令牌**。
 

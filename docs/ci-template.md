@@ -1,9 +1,11 @@
-# 插件仓库 CI 治理模板（18 仓）
+# 插件仓库 CI 治理模板（17 仓）
 
-> 更新：2026-12-30。本文是 18 个插件仓库 `.cnb.yml` 的统一治理总册。
+> 更新：2026-12-30。本文是 17 个插件仓库 `.cnb.yml` 的统一治理总册。
 > 适用仓库：`gh-readme-card`、`mcd-readme-cards`、`action-gh-social-graph`、
 > `gh-repo-visualize`、`git-sync`、`git-sync-composite`、`contrib-core`、
 > `contrib-snake`、8 个 `contrib-arcade-*` 壳、`mcd-annual-review`。
+> 注：任务口头称为「18 仓」，但按明确列出的仓库名逐项清点共 17 个；
+> 本册与 `docs/architecture.md` 均按实际清单的 17 仓统计。
 
 ## 1. 目标与边界
 
@@ -161,7 +163,7 @@ test -s /tmp/mcd-annual-review.html
 `contrib-arcade-bomberman`、`contrib-arcade-minesweeper`、
 `contrib-arcade-snake`、`contrib-arcade-tetris`。
 
-## 4. 18 仓 → profile 对照
+## 4. 17 仓 → profile 对照
 
 | 仓库 | profile | 覆盖项 / 特殊检查 |
 | --- | --- | --- |
