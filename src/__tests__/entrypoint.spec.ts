@@ -47,12 +47,16 @@ it(
 printf '%s\\n' "$PWD" > .fake-bun-pwd
 printf '%s\\n' "$@" > .fake-bun-args
 if [ -f "$1" ]; then printf 'exists\\n' > .fake-bun-cli; else printf 'missing\\n' > .fake-bun-cli; fi
+cli_root="$(cd "$(dirname "$1")/.." && pwd -P)"
+entry_root="$(cd "$(dirname "$ENTRYPOINT_PATH")" && pwd -P)"
+if [ "$cli_root" = "$entry_root" ]; then printf 'match\\n' > .fake-bun-root; else printf 'mismatch:%s:%s\\n' "$entry_root" "$cli_root" > .fake-bun-root; fi
 `,
         { mode: 0o755 },
       );
 
       const env = cleanEnv();
       env.PATH = `${binDir}${path.delimiter}${env.PATH ?? ""}`;
+      env.ENTRYPOINT_PATH = entrypoint.replace(/\\/g, "/");
       env.PLUGIN_PLATFORM = "github";
       env.PLUGIN_USERNAME = "alice";
       env.PLUGIN_THEME = "both";
@@ -79,10 +83,13 @@ if [ -f "$1" ]; then printf 'exists\\n' > .fake-bun-cli; else printf 'missing\\n
         .trim()
         .split(/\r?\n/);
       const cliPath = args[0]!;
-      expect(path.basename(path.dirname(path.dirname(cliPath)))).toBe(
-        "contrib-core",
-      );
+      // The workspace path differs between CNB (/workspace) and local clones;
+      // compare inside bash so both sides use the same mount/path style.
+      expect(
+        fs.readFileSync(path.join(workspace, ".fake-bun-root"), "utf8").trim(),
+      ).toBe("match");
       expect(cliPath.endsWith("/src/cli.ts")).toBe(true);
+      expect(cliPath).not.toMatch(/^\/app(\/|$)/);
       expect(
         fs.readFileSync(path.join(workspace, ".fake-bun-cli"), "utf8").trim(),
       ).toBe("exists");
