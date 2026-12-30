@@ -5,14 +5,15 @@ import { snake4 } from "../snake";
 import type { Cell } from "../sources";
 import type { Grid, Snake } from "../types";
 import { createGameRenderer, gameplayFactories } from "./gameplay";
+import { pacmanRenderer } from "./games/pacman/renderer";
+import { arcadeSnakeRenderer } from "./games/snake/renderer";
 import { mosaicRenderer } from "./mosaic";
-import { snakeRenderer } from "./snake";
 import type { RenderContext, Renderer } from "./types";
 
 export const renderers = {
-  snake: snakeRenderer,
+  snake: arcadeSnakeRenderer,
   mosaic: mosaicRenderer,
-  pacman: createGameRenderer("pacman", gameplayFactories.pacman),
+  pacman: pacmanRenderer,
   breakout: createGameRenderer("breakout", gameplayFactories.breakout),
   galaga: createGameRenderer("galaga", gameplayFactories.galaga),
   "puzzle-bobble": createGameRenderer(
@@ -69,7 +70,9 @@ export const createRenderContext = (
 };
 
 export { createGameRenderer, gameplayFactories } from "./gameplay";
-export { mosaicRenderer, snakeRenderer };
+export { mosaicRenderer };
+export { pacmanRenderer };
+export { arcadeSnakeRenderer };
 export type {
   AnimationOptions,
   RenderContext,

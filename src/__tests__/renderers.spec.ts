@@ -3,7 +3,7 @@ import { gameNames } from "../games";
 import { generateAnimation } from "../generate";
 import { parseEntry, parseOutputsOption } from "../outputsOptions";
 import { palettes } from "../palettes";
-import { createSvg, type DrawOptions } from "../render";
+import type { DrawOptions } from "../render";
 import {
   createRenderContext,
   rendererNames,
@@ -78,21 +78,27 @@ it("honours a global renderer default", () => {
   expect(out?.paletteName).toBe("mosaic");
 });
 
-it("keeps the snake svg byte-identical through the registry", () => {
-  const context = createRenderContext(grid, cells);
-  const viaRegistry = renderers.snake.createSvg(
+it("renders snake through the dedicated arcade renderer without the legacy solver", () => {
+  const base = createRenderContext(grid, cells);
+  let solverCalls = 0;
+  const context = {
+    ...base,
+    getSnakeChain: () => {
+      solverCalls++;
+      throw new Error(
+        "the arcade snake renderer must not call the legacy solver",
+      );
+    },
+  };
+  const svg = renderers.snake.createSvg(
     context,
     renderOptions("default", snakeDrawOptions),
   );
-  const direct = createSvg(
-    grid,
-    cells,
-    context.getSnakeChain!(),
-    snakeDrawOptions,
-    animationOptions,
-  );
-  expect(viaRegistry).toBe(direct);
-  expect(context.getSnakeChain!()).toBe(context.getSnakeChain!());
+  expect(svg).toContain("<svg");
+  expect(svg).toContain("snake arcade");
+  expect((svg.match(/class="g l\d/g) ?? []).length).toBe(cells.length);
+  expect(solverCalls).toBe(0);
+  expect(base.getSnakeChain!()).toBe(base.getSnakeChain!());
 });
 
 it("renders every cell on the first frame with only light motion", () => {
