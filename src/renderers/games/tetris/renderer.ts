@@ -1,229 +1,166 @@
-import { h } from "../../../render/xml-utils";
 import type { RenderContext, RenderOptions, Renderer } from "../../types";
+import { boardOf } from "../shared";
 import {
-  animationRule,
-  boardOf,
-  buildArcadeSvg,
-  durationMs,
-  motionKeyframes,
-  stateKeyframes,
-} from "../shared";
-import { simulateTetris, TETROMINO_COLORS } from "./core";
+  CELL,
+  GAP,
+  GRID_TOP,
+  PITCH,
+  blinkVisible,
+  buildSmilSvg,
+  cellCenterX,
+  cellCenterY,
+  coverCell,
+  fmt,
+  stateAnim,
+  timelineSeconds,
+  toggleAnim,
+  translateAnim,
+} from "../smil";
+import { simulateTetris, TETROMINO_COLORS, type Tetromino } from "./core";
 
-const center = (cell: number, i: number) => i * cell + cell / 2;
+const tileSymbol = (kind: Tetromino) => {
+  const color = TETROMINO_COLORS[kind];
+  return `<symbol id="tt-${kind}" viewBox="0 0 20 20"><rect x=".6" y=".6" width="18.8" height="18.8" rx="4" fill="${color}" stroke="#0f172a" stroke-opacity=".4" stroke-width="1.2"/><rect x="2.8" y="2.6" width="10" height="3" rx="1.5" fill="#fff" opacity=".42"/><rect x="2.8" y="14.4" width="14.4" height="3" rx="1.5" fill="#000" opacity=".14"/><rect x="13.6" y="6.6" width="3" height="6.8" rx="1.5" fill="#fff" opacity=".14"/></symbol>`;
+};
 
 const tetrisSvg = (
   context: RenderContext,
   options: RenderOptions,
   board: ReturnType<typeof boardOf>,
 ) => {
-  const { sizeCell, sizeDot } = options.drawOptions;
   const sim = simulateTetris(board);
   const total = sim.totalFrames;
-  const dur = durationMs(options, total);
-  const css: string[] = [
-    `.cv{fill:var(--g0);opacity:0}`,
-    `.ttFrame{fill:none;stroke:#a855f7;stroke-width:1.3;stroke-dasharray:2 4;stroke-linecap:round;opacity:.55}`,
-    `.ttHud{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;font-weight:700;letter-spacing:1px}`,
-    `.ttScore{fill:#7c3aed}`,
-    `.ttTitle{fill:#db2777}`,
-    `.ttPop{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:8px;font-weight:700;fill:#f59e0b;stroke:#78350f;stroke-width:.35;paint-order:stroke}`,
-    `.ttFlash{fill:#fef08a}`,
-    `.ttCell{stroke:#0f172a;stroke-width:.8;stroke-opacity:.55}`,
-    `.ttShine{fill:#ffffff;opacity:.38}`,
+  const duration = timelineSeconds(options, total, 700);
+  const gridTop = GRID_TOP;
+  const width = board.w * PITCH;
+  const height = gridTop + board.h * PITCH - GAP + 4;
+  const css = [
+    `.ttWall{fill:var(--wall)}`,
+    `.ttFlash{fill:#fde68a}`,
+    `.ttPop{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:700;fill:#7c3aed;stroke:var(--bg);stroke-width:.4;paint-order:stroke}`,
   ];
-  const body: string[] = [
-    h("rect", {
-      class: "ttFrame",
-      x: -5,
-      y: -5,
-      width: (board.w * sizeCell + 10).toFixed(1),
-      height: (board.h * sizeCell + 10).toFixed(1),
-      rx: 8,
-    }),
-  ];
+  const defs = [
+    ...(["I", "O", "T", "S", "Z", "J", "L"] as Tetromino[]).map(tileSymbol),
+    `<clipPath id="ttClip"><rect x="0" y="${
+      gridTop - 2
+    }" width="${width}" height="${board.h * PITCH + 4}"/></clipPath>`,
+  ].join("");
+  const body: string[] = [];
 
-  const cellRect = (x: number, y: number, extraClass = "") =>
-    h("rect", {
-      class: `g l0${extraClass ? ` ${extraClass}` : ""}`,
-      x: (x * sizeCell + (sizeCell - sizeDot) / 2).toFixed(1),
-      y: (y * sizeCell + (sizeCell - sizeDot) / 2).toFixed(1),
-      width: sizeDot,
-      height: sizeDot,
-      rx: options.drawOptions.sizeDotBorderRadius || Math.min(3, sizeDot * 0.2),
+  // 底部挡线（同时作为 ttFrame 标记）。
+  body.push(
+    `<rect class="ttFrame ttWall" x="0" y="${
+      gridTop + board.h * PITCH - GAP
+    }" width="${width}" height="${GAP}"/>`,
+  );
+
+  // 被消除的贡献格：到帧后用背景色盖住。
+  sim.clearEvents.forEach((event) => {
+    event.cells.forEach((c) => {
+      if (c.kind === "contribution")
+        body.push(coverCell(c.x, c.y, event.frame, total, duration, gridTop));
     });
-
-  // 消除的贡献格：整次消除共用一个显隐轨道，盖成空白色。
-  sim.clearEvents.forEach((event, eventIndex) => {
-    const contribs = event.cells.filter((c) => c.kind === "contribution");
-    if (!contribs.length) return;
-    const id = `ttCov${eventIndex}`;
-    css.push(
-      ...stateKeyframes(
-        id,
-        total,
-        "opacity:0",
-        [{ frame: event.frame, style: "opacity:1" }],
-        options,
-      ),
-    );
-    const rects = contribs.map((c) => cellRect(c.x, c.y, "ttCov")).join("");
-    body.push(`<g class="${id}" style="opacity:0">${rects}</g>`);
   });
 
-  // 落下的方块：4 格各自带逐帧位移轨道与显隐轨道，落定后被消除或结尾淡出。
-  const cellSize = sizeDot;
-  const half = cellSize / 2;
-  sim.pieces.forEach((piece, pi) => {
-    const color = TETROMINO_COLORS[piece.kind];
+  // 落下的俄罗斯方块：4 格各自带逐帧位移轨道，进入网格前被裁掉。
+  const pieceCells: string[] = [];
+  sim.pieces.forEach((piece) => {
     piece.tracks.forEach((track, ci) => {
       if (!track.length || piece.lost[ci]) return;
-      const visiblePoint = track.find((p) => p.y >= 0);
-      if (!visiblePoint) return;
+      if (!track.some((p) => p.y >= 0)) return;
       const first = track[0];
-      const initial = `translate(${center(sizeCell, first.x).toFixed(1)}px,${center(sizeCell, first.y).toFixed(1)}px)`;
-      const stops = track.slice(1).map((p) => ({
-        frame: p.frame,
-        style: `transform:translate(${center(sizeCell, p.x).toFixed(1)}px,${center(sizeCell, p.y).toFixed(1)}px)`,
-      }));
-      const trackId = `ttT${pi}_${ci}`;
-      css.push(
-        motionKeyframes(trackId, total, `transform:${initial}`, stops),
-        animationRule(trackId, dur),
-      );
-
-      const visibleFrom = Math.max(1, visiblePoint.frame);
-      const visId = `ttV${pi}_${ci}`;
+      const x0 = fmt(cellCenterX(first.x), 1);
+      const y0 = fmt(cellCenterY(first.y, gridTop), 1);
       const clearedFrame = piece.clearedFrames[ci];
-      const visStops: { frame: number; style: string }[] = [
-        { frame: visibleFrom, style: "opacity:1" },
-      ];
+      let hide = "";
       if (clearedFrame !== null) {
-        visStops.push({ frame: clearedFrame, style: "opacity:0" });
+        hide = toggleAnim(
+          "opacity",
+          "1",
+          [{ frame: clearedFrame, value: "0" }],
+          total,
+          duration,
+        );
       } else {
-        const start = sim.fadeStart;
-        for (let k = 1; k <= 4; k++) {
-          const frame = Math.min(total, start + k * 2);
-          visStops.push({
-            frame,
-            style: `opacity:${Math.max(0, 1 - k * 0.25).toFixed(2)}`,
-          });
-        }
-        if (visStops.length && Math.min(total, start + 8) < total)
-          visStops.push({ frame: total, style: "opacity:0" });
+        const steps = 6;
+        const stops = Array.from({ length: steps }, (_, k) => ({
+          frame: sim.fadeStart + ((k + 1) * sim.fadeFrames) / steps,
+          value: fmt(Math.max(0, 1 - (k + 1) / steps), 2),
+        }));
+        hide = stateAnim("opacity", "1", stops, total, duration);
       }
-      css.push(...stateKeyframes(visId, total, "opacity:0", visStops, options));
-      body.push(
-        `<g class="${trackId}" style="transform:${initial}"><g class="${visId}" style="opacity:0"><rect class="ttCell" x="${(-half).toFixed(1)}" y="${(-half).toFixed(1)}" width="${cellSize}" height="${cellSize}" rx="2.6" fill="${color}"/><rect class="ttShine" x="${(-half + 1.8).toFixed(1)}" y="${(-half + 1.6).toFixed(1)}" width="${(cellSize * 0.34).toFixed(1)}" height="1.4" rx=".7"/></g></g>`,
+      pieceCells.push(
+        `<g transform="translate(${x0},${y0})">${translateAnim(
+          track,
+          total,
+          duration,
+          gridTop,
+        )}<g opacity="1">${hide}<use href="#tt-${
+          piece.kind
+        }" x="-10" y="-10" width="20" height="20"/></g></g>`,
       );
     });
   });
+  if (pieceCells.length)
+    body.push(`<g clip-path="url(#ttClip)">${pieceCells.join("")}</g>`);
 
-  // 判定行闪烁：每条消除区间一抹亮色，2 帧后露出空白色。
+  // 消除闪光条：每条消除区间在消除帧亮起，2 帧后熄灭。
   let flashCount = 0;
   for (const event of sim.clearEvents) {
     for (const run of event.runs) {
       if (flashCount >= 44) break;
-      const id = `ttF${flashCount++}`;
+      flashCount++;
       const start = event.frame;
-      css.push(
-        ...stateKeyframes(
-          id,
-          total,
-          "opacity:0",
-          [
-            { frame: start, style: "opacity:.85" },
-            { frame: Math.min(total, start + 2), style: "opacity:0" },
-          ],
-          options,
-        ),
-      );
+      const end = Math.min(total - 0.01, start + 2);
+      const x = run.from * PITCH;
+      const y = gridTop + run.y * PITCH;
+      const w = (run.to - run.from + 1) * PITCH - GAP;
       body.push(
-        h("rect", {
-          class: `ttFlash ${id}`,
-          style: "opacity:0",
-          x: (run.from * sizeCell + 1).toFixed(1),
-          y: (run.y * sizeCell + 1).toFixed(1),
-          width: ((run.to - run.from + 1) * sizeCell - 2).toFixed(1),
-          height: (sizeCell - 2).toFixed(1),
-          rx: 2.5,
-        }),
-      );
-    }
-  }
-
-  // 分数 HUD：每次消除切一帧，事件太多时抽样。
-  const step = Math.max(1, Math.ceil(sim.scoreEvents.length / 22));
-  const sampled = sim.scoreEvents.filter((_, i) => i % step === 0);
-  const scoreStates: { frame: number; score: number }[] = [
-    { frame: 0, score: 0 },
-  ];
-  for (const e of sampled) {
-    const last = scoreStates[scoreStates.length - 1];
-    if (last.frame === e.frame) last.score = e.score;
-    else scoreStates.push({ frame: e.frame, score: e.score });
-  }
-  scoreStates.forEach((s, i) => {
-    const next = scoreStates[i + 1]?.frame ?? total;
-    const id = `ttS${i}`;
-    if (i === 0) {
-      css.push(
-        ...stateKeyframes(
-          id,
-          total,
-          "opacity:1",
-          scoreStates.length > 1 ? [{ frame: next, style: "opacity:0" }] : [],
-          options,
-        ),
-      );
-    } else {
-      css.push(
-        ...stateKeyframes(
-          id,
-          total,
-          "opacity:0",
+        `<g opacity="0">${stateAnim(
+          "opacity",
+          "0",
           [
-            { frame: s.frame, style: "opacity:1" },
-            { frame: next, style: "opacity:0" },
+            { frame: Math.max(1, start), value: ".9" },
+            { frame: end, value: "0" },
           ],
-          options,
-        ),
+          total,
+          duration,
+        )}<rect class="ttFlash" x="${x}" y="${y}" width="${w}" height="${CELL}" rx="5"/></g>`,
       );
     }
-    body.push(
-      `<text class="ttHud ttScore ${id}" style="opacity:${i === 0 ? 1 : 0}" x="4" y="-9">SCORE ${String(s.score).padStart(6, "0")}</text>`,
-    );
-  });
-  body.push(
-    `<text class="ttHud ttTitle" x="${(board.w * sizeCell).toFixed(1)}" y="-9" text-anchor="end">TETRIS ×${sim.pieceCount}</text>`,
-  );
+  }
 
-  // 消除得分飘字。
-  const popEvents = sim.scoreEvents
+  // 消除得分飘字：抽样控制数量。
+  const step = Math.max(1, Math.ceil(sim.scoreEvents.length / 16));
+  sim.scoreEvents
     .filter((_, i) => i % step === 0)
-    .slice(0, 20);
-  popEvents.forEach((e, i) => {
-    const id = `ttPop${i}`;
-    const start = Math.max(1, e.frame);
-    const end = Math.min(total, start + 8);
-    css.push(
-      ...stateKeyframes(
-        id,
-        total,
-        "opacity:0",
-        [
-          { frame: start, style: "opacity:1" },
-          { frame: end, style: "opacity:0" },
-        ],
-        options,
-      ),
-    );
-    body.push(
-      `<text class="ttPop ${id}" style="opacity:0" x="${center(sizeCell, e.x).toFixed(1)}" y="${(e.y * sizeCell - 1).toFixed(1)}" text-anchor="middle">+${e.points}</text>`,
-    );
-  });
+    .slice(0, 16)
+    .forEach((e) => {
+      const start = Math.max(1, e.frame);
+      const end = Math.min(total - 0.01, start + 9);
+      body.push(
+        `<text class="ttPop" x="${fmt(cellCenterX(e.x), 1)}" y="${fmt(
+          cellCenterY(e.y, gridTop) - 8,
+          1,
+        )}" text-anchor="middle" opacity="0">+${e.points}${blinkVisible(
+          start,
+          end,
+          total,
+          duration,
+        )}</text>`,
+      );
+    });
 
-  return buildArcadeSvg({ context, options, name: "tetris", css, body });
+  return buildSmilSvg({
+    context,
+    options,
+    name: "tetris",
+    height,
+    gridTop,
+    css,
+    defs,
+    body,
+  });
 };
 
 export const tetrisRenderer: Renderer = {

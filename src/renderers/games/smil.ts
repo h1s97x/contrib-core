@@ -214,12 +214,14 @@ export const coverCell = (
   durationSec: number,
   gridTop = GRID_TOP,
 ) => {
-  const rx = 5;
-  const px = x * PITCH;
-  const py = gridTop + y * PITCH;
+  // 比贡献格四周各多盖 1px（正好填进 2px 缝），避免同形圆角叠加时
+  // 边缘抗锯齿残留一圈底色的“描边”。
+  const rx = 6;
+  const px = x * PITCH - 1;
+  const py = gridTop + y * PITCH - 1;
   if (frame <= 0)
-    return `<rect class="cv" x="${px}" y="${py}" width="${CELL}" height="${CELL}" rx="${rx}"/>`;
-  return `<rect class="cv" x="${px}" y="${py}" width="${CELL}" height="${CELL}" rx="${rx}" opacity="0">${toggleAnim(
+    return `<rect class="cv" x="${px}" y="${py}" width="${CELL + 2}" height="${CELL + 2}" rx="${rx}"/>`;
+  return `<rect class="cv" x="${px}" y="${py}" width="${CELL + 2}" height="${CELL + 2}" rx="${rx}" opacity="0">${toggleAnim(
     "opacity",
     "0",
     [{ frame, value: "1" }],

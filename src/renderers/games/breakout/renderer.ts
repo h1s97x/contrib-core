@@ -1,230 +1,188 @@
-import { h } from "../../../render/xml-utils";
 import type { RenderContext, RenderOptions, Renderer } from "../../types";
+import { boardOf } from "../shared";
 import {
-  animationRule,
-  boardOf,
-  buildArcadeSvg,
-  durationMs,
-  motionKeyframes,
-  stateKeyframes,
-} from "../shared";
+  CELL,
+  GAP,
+  GRID_TOP,
+  PITCH,
+  blinkVisible,
+  buildSmilSvg,
+  cellCenterX,
+  cellCenterY,
+  coverCell,
+  fmt,
+  timelineSeconds,
+  toggleAnim,
+  translateAnim,
+} from "../smil";
 import { simulateBreakout } from "./core";
-
-const center = (cell: number, i: number) => i * cell + cell / 2;
 
 const breakoutSvg = (
   context: RenderContext,
   options: RenderOptions,
   board: ReturnType<typeof boardOf>,
 ) => {
-  const { sizeCell } = options.drawOptions;
   const sim = simulateBreakout(board);
   const total = sim.totalFrames;
-  const dur = durationMs(options, total);
-  const paddleYpx = sim.paddleY * sizeCell;
-  const css: string[] = [
-    `.cv{fill:var(--g0);opacity:0}`,
-    `.bx{opacity:0}`,
-    `.bkFrame{fill:none;stroke:#f97316;stroke-width:1.3;stroke-dasharray:2 4;stroke-linecap:round;opacity:.55}`,
-    `.bkHud{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;font-weight:700;letter-spacing:1px}`,
-    `.bkScore{fill:#ea580c}`,
-    `.bkTitle{fill:#dc2626}`,
-    `.bkPop{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:8px;font-weight:700;fill:#fb923c;stroke:#7c2d12;stroke-width:.35;paint-order:stroke}`,
-    `.bkMiss{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;font-weight:700;fill:#ef4444;letter-spacing:1px}`,
-    `.bkBall{fill:#fff7ed;stroke:#f97316;stroke-width:1}`,
-    `.bkShine{fill:#fed7aa}`,
-    `.bkGlow{fill:none;stroke:#fb923c;stroke-width:.7;opacity:.55;animation:bkPulse .55s ease-in-out infinite alternate}`,
-    `@keyframes bkPulse{to{opacity:.1}}`,
-    `.bkPaddle{fill:#f97316;stroke:#fff7ed;stroke-width:.8}`,
-    `.bkStripe{fill:#ffedd5;opacity:.8}`,
-    `.bkSpark{fill:#fde68a;opacity:0}`,
+  const duration = timelineSeconds(options, total, 1500);
+  const gridTop = GRID_TOP;
+  const width = board.w * PITCH;
+  const paddlePy = cellCenterY(sim.paddleY, gridTop);
+  const height = Math.ceil(paddlePy + 12);
+  const css = [
+    `.bkWall{fill:var(--wall)}`,
+    `.bkGlow{fill:#fb923c}`,
+    `.bkBall{fill:var(--wall)}`,
+    `.bkShine{fill:#fff;opacity:.55}`,
+    `.bkPaddle{fill:var(--wall)}`,
+    `.bkStripe{fill:var(--bg);opacity:.35}`,
+    `.bkSpark{fill:none;stroke:#fbbf24;stroke-width:1.4}`,
+    `.bkPop{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:700;fill:#d97706;stroke:var(--bg);stroke-width:.4;paint-order:stroke}`,
+    `.bkMiss{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:700;fill:#dc2626;letter-spacing:1px}`,
   ];
-  const body: string[] = [
-    h("rect", {
-      class: "bkFrame",
-      x: -6,
-      y: -6,
-      width: (board.w * sizeCell + 12).toFixed(1),
-      height: (paddleYpx + 12).toFixed(1),
-      rx: 10,
-    }),
-  ];
+  const body: string[] = [];
 
-  // 砖块受击后逐级变暗，0 级盖成空白色；首次命中前完全隐藏。
-  sim.hits.forEach((hit, i) => {
-    const id = `bkH${i}`;
-    const m = (sizeCell - options.drawOptions.sizeDot) / 2;
-    const rx =
-      options.drawOptions.sizeDotBorderRadius ||
-      Math.min(3, options.drawOptions.sizeDot * 0.2);
+  // 球场上下边线：落在 2px 缝里，不遮挡贡献格。
+  body.push(
+    `<rect class="bkWall" x="0" y="${gridTop - 4}" width="${width}" height="${GAP}"/>`,
+    `<rect class="bkWall" x="0" y="${gridTop + board.h * PITCH - GAP}" width="${width}" height="${GAP}"/>`,
+  );
+
+  // 砖块受击：降到 0 级用背景色盖空，其余换成对应档位颜色。
+  sim.hits.forEach((hit) => {
+    if (hit.to <= 0) {
+      body.push(coverCell(hit.x, hit.y, hit.frame, total, duration, gridTop));
+      return;
+    }
     body.push(
-      h("rect", {
-        class: `g l${hit.to} bx ${id}`,
-        style: "opacity:0",
-        x: (hit.x * sizeCell + m).toFixed(1),
-        y: (hit.y * sizeCell + m).toFixed(1),
-        width: options.drawOptions.sizeDot,
-        height: options.drawOptions.sizeDot,
-        rx,
-      }),
-    );
-    css.push(
-      ...stateKeyframes(
-        id,
+      `<g opacity="0">${toggleAnim(
+        "opacity",
+        "0",
+        [{ frame: hit.frame, value: "1" }],
         total,
-        "opacity:0",
-        [{ frame: hit.frame, style: "opacity:1" }],
-        options,
-      ),
+        duration,
+      )}<rect class="bk l${hit.to}" x="${hit.x * PITCH}" y="${
+        gridTop + hit.y * PITCH
+      }" width="${CELL}" height="${CELL}" rx="5"/><rect x="${
+        hit.x * PITCH + 2.5
+      }" y="${gridTop + hit.y * PITCH + 2.5}" width="15" height="3" rx="1.5" fill="#fff" opacity=".32"/></g>`,
     );
   });
 
-  // 命中火花：只抽样一部分，避免 SVG 体积随命中次数线性膨胀。
+  // 命中火花：抽样控制数量。
   const sparkStep = Math.max(1, Math.ceil(sim.hits.length / 36));
   sim.hits
     .filter((_, i) => i % sparkStep === 0)
-    .forEach((hit, i) => {
-      const id = `bkS${i}`;
-      const start = hit.frame;
-      css.push(
-        ...stateKeyframes(
-          id,
-          total,
-          "opacity:0",
-          [
-            { frame: start, style: "opacity:1" },
-            { frame: Math.min(total, start + 3), style: "opacity:0" },
-          ],
-          options,
-        ),
-      );
+    .forEach((hit) => {
+      const start = Math.max(1, hit.frame);
+      const end = Math.min(total - 0.01, start + 3);
+      const cx = fmt(cellCenterX(hit.x), 1);
+      const cy = fmt(cellCenterY(hit.y, gridTop), 1);
       body.push(
-        `<g class="bkSpark ${id}" style="opacity:0"><circle cx="${center(sizeCell, hit.x).toFixed(1)}" cy="${center(sizeCell, hit.y).toFixed(1)}" r="4.2" fill="none" stroke="#fde68a" stroke-width="1"/><circle cx="${center(sizeCell, hit.x).toFixed(1)}" cy="${center(sizeCell, hit.y).toFixed(1)}" r="1.6" fill="#fde68a"/></g>`,
+        `<g class="bkSpark" opacity="0" transform="translate(${cx},${cy})">${blinkVisible(
+          start,
+          end,
+          total,
+          duration,
+        )}<circle r="3" stroke-width="1.4"><animate attributeName="r" values="2;10;12" dur=".45s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;.4;0" dur=".45s" repeatCount="indefinite"/></circle><circle r="1.6" fill="#fbbf24" stroke="none"/></g>`,
       );
     });
 
-  // 弹球：位置逐帧关键帧 + 光晕与高光。
+  // 弹球：逐帧位移 + 光晕脉动 + 高光。
   const firstBall = sim.ball[0];
-  const ballInitial = `translate(${center(sizeCell, firstBall.x).toFixed(1)}px,${center(sizeCell, firstBall.y).toFixed(1)}px)`;
-  const ballStops = sim.ball
-    .filter((p) => p.frame > 0)
-    .map((p) => ({
-      frame: p.frame,
-      style: `transform:translate(${center(sizeCell, p.x).toFixed(1)}px,${center(sizeCell, p.y).toFixed(1)}px)`,
-    }));
-  css.push(
-    motionKeyframes("bkBallT", total, `transform:${ballInitial}`, ballStops),
-    animationRule("bkBallT", dur),
-  );
-  const br = Math.max(2.6, sim.ballRadius * sizeCell);
+  const bx0 = fmt(cellCenterX(firstBall.x), 1);
+  const by0 = fmt(cellCenterY(firstBall.y, gridTop), 1);
+  const br = fmt(sim.ballRadius * PITCH, 1);
   body.push(
-    `<g class="bkBallT" style="transform:${ballInitial}"><circle class="bkGlow" r="${(br + 1.8).toFixed(1)}"/><circle class="bkBall" r="${br.toFixed(1)}"/><circle class="bkShine" cx="${(-br * 0.3).toFixed(1)}" cy="${(-br * 0.3).toFixed(1)}" r="${(br * 0.3).toFixed(1)}"/></g>`,
+    `<g class="bkBallT" transform="translate(${bx0},${by0})">${translateAnim(
+      sim.ball,
+      total,
+      duration,
+      gridTop,
+    )}<circle class="bkGlow" r="7" opacity=".28"><animate attributeName="r" values="6;10;6" dur="1.1s" repeatCount="indefinite"/><animate attributeName="opacity" values=".38;.12;.38" dur="1.1s" repeatCount="indefinite"/></circle><circle class="bkBall" r="${br}"/><circle class="bkShine" cx="${fmt(
+      -Number(br) * 0.32,
+      1,
+    )}" cy="${fmt(-Number(br) * 0.32, 1)}" r="${fmt(
+      Number(br) * 0.3,
+      1,
+    )}"/></g>`,
   );
 
   // 挡板：横向跟踪球，位于网格下方。
   const firstPaddle = sim.paddle[0];
-  const paddleInitial = `translate(${center(sizeCell, firstPaddle.x).toFixed(1)}px,${paddleYpx.toFixed(1)}px)`;
-  const paddleStops = sim.paddle
-    .filter((p) => p.frame > 0)
-    .map((p) => ({
-      frame: p.frame,
-      style: `transform:translate(${center(sizeCell, p.x).toFixed(1)}px,${paddleYpx.toFixed(1)}px)`,
-    }));
-  css.push(
-    motionKeyframes("bkPadT", total, `transform:${paddleInitial}`, paddleStops),
-    animationRule("bkPadT", dur),
-  );
-  const halfW = (sim.paddleWidth * sizeCell) / 2;
+  const px0 = fmt(cellCenterX(firstPaddle.x), 1);
+  const halfW = (sim.paddleWidth * PITCH) / 2;
   body.push(
-    `<g class="bkPadT" style="transform:${paddleInitial}"><rect class="bkPaddle" x="${(-halfW).toFixed(1)}" y="-2.8" width="${(halfW * 2).toFixed(1)}" height="5.6" rx="2.8"/><rect class="bkStripe" x="${(-halfW + 5).toFixed(1)}" y="-1" width="${(halfW * 2 - 10).toFixed(1)}" height="1.4" rx=".7"/></g>`,
+    `<g transform="translate(${px0},${fmt(paddlePy, 1)})">${translateAnim(
+      sim.paddle.map((p) => ({ frame: p.frame, x: p.x, y: sim.paddleY })),
+      total,
+      duration,
+      gridTop,
+    )}<rect class="bkPaddle" x="${fmt(-halfW, 1)}" y="-4.8" width="${fmt(
+      halfW * 2,
+      1,
+    )}" height="9.6" rx="4.8"/><rect class="bkStripe" x="${fmt(
+      -halfW + 10,
+      1,
+    )}" y="-1.1" width="${fmt(halfW * 2 - 20, 1)}" height="2.2" rx="1.1"/></g>`,
   );
 
-  // 分数 HUD：每 4 次命中或消砖时切换。
-  const scoreStates: { frame: number; score: number }[] = [
-    { frame: 0, score: 0 },
-  ];
-  let pending = 0;
-  for (const e of sim.scoreEvents) {
-    pending++;
-    if (pending >= 4 || e.cleared) {
-      const last = scoreStates[scoreStates.length - 1];
-      if (last.frame === e.frame) last.score = e.score;
-      else scoreStates.push({ frame: e.frame, score: e.score });
-      pending = 0;
-    }
-  }
-  scoreStates.forEach((s, i) => {
-    const next = scoreStates[i + 1]?.frame ?? total;
-    const id = `bkScore${i}`;
-    const stops: { frame: number; style: string }[] = [];
-    if (i === 0) {
-      if (scoreStates.length > 1)
-        stops.push({ frame: next, style: "opacity:0" });
-      css.push(...stateKeyframes(id, total, "opacity:1", stops, options));
-    } else {
-      stops.push(
-        { frame: s.frame, style: "opacity:1" },
-        { frame: next, style: "opacity:0" },
-      );
-      css.push(...stateKeyframes(id, total, "opacity:0", stops, options));
-    }
-    body.push(
-      `<text class="bkHud bkScore ${id}" style="opacity:${i === 0 ? 1 : 0}" x="4" y="-9">SCORE ${String(s.score).padStart(6, "0")}</text>`,
-    );
-  });
-  body.push(
-    `<text class="bkHud bkTitle" x="${(board.w * sizeCell).toFixed(1)}" y="-9" text-anchor="end">BREAKOUT ×${sim.hitsCount}</text>`,
-  );
-
-  // 消砖飘分。
+  // 消砖飘分：抽样控制数量。
   const cleared = sim.scoreEvents.filter((e) => e.cleared);
-  const popStep = Math.max(1, Math.ceil(cleared.length / 20));
+  const popStep = Math.max(1, Math.ceil(cleared.length / 14));
   cleared
     .filter((_, i) => i % popStep === 0)
-    .forEach((e, i) => {
-      const id = `bkPop${i}`;
+    .slice(0, 14)
+    .forEach((e) => {
       const start = Math.max(1, e.frame);
-      const end = Math.min(total, start + 8);
-      css.push(
-        ...stateKeyframes(
-          id,
-          total,
-          "opacity:0",
-          [
-            { frame: start, style: "opacity:1" },
-            { frame: end, style: "opacity:0" },
-          ],
-          options,
-        ),
-      );
+      const end = Math.min(total - 0.01, start + 8);
       body.push(
-        `<text class="bkPop ${id}" style="opacity:0" x="${center(sizeCell, e.x).toFixed(1)}" y="${(e.y * sizeCell - 1).toFixed(1)}" text-anchor="middle">+${e.points}</text>`,
+        `<text class="bkPop" x="${fmt(cellCenterX(e.x), 1)}" y="${fmt(
+          cellCenterY(e.y, gridTop) - 8,
+          1,
+        )}" text-anchor="middle" opacity="0">+${e.points}${blinkVisible(
+          start,
+          end,
+          total,
+          duration,
+        )}</text>`,
       );
     });
 
-  // 漏球提示。
-  sim.misses.slice(0, 6).forEach((miss, i) => {
-    const id = `bkMiss${i}`;
+  // 漏球提示：最多保留 6 次。
+  sim.misses.slice(0, 6).forEach((miss) => {
     const start = Math.max(1, miss.frame);
-    const end = Math.min(total, start + 9);
-    css.push(
-      ...stateKeyframes(
-        id,
-        total,
-        "opacity:0",
-        [
-          { frame: start, style: "opacity:1" },
-          { frame: end, style: "opacity:0" },
-        ],
-        options,
-      ),
-    );
+    const end = Math.min(total - 0.01, start + 9);
     body.push(
-      `<text class="bkMiss ${id}" style="opacity:0" x="${center(sizeCell, board.w / 2).toFixed(1)}" y="${(paddleYpx - 9).toFixed(1)}" text-anchor="middle">MISS</text>`,
+      `<text class="bkMiss" x="${fmt(cellCenterX(miss.x), 1)}" y="${fmt(
+        paddlePy - 12,
+        1,
+      )}" text-anchor="middle" opacity="0">MISS${blinkVisible(
+        start,
+        end,
+        total,
+        duration,
+      )}</text>`,
     );
   });
 
-  return buildArcadeSvg({ context, options, name: "breakout", css, body });
+  return buildSmilSvg({
+    context,
+    options,
+    name: "breakout",
+    height,
+    gridTop,
+    css,
+    body,
+    // 贡献格即砖块：亮面加一层呼吸高光，让它读起来像砖。
+    cellDecorator: (p) =>
+      p.level > 0
+        ? `<rect x="2.5" y="2.5" width="15" height="3" rx="1.5" fill="#fff" opacity=".3"><animate attributeName="opacity" values=".34;.12;.34" dur="${fmt(
+            2.4 + ((p.x * 3 + p.y) % 7) * 0.12,
+            2,
+          )}s" repeatCount="indefinite"/></rect>`
+        : "",
+  });
 };
 
 export const breakoutRenderer: Renderer = {
