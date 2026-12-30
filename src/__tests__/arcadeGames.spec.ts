@@ -1,10 +1,13 @@
 import { expect, it } from "bun:test";
-import { boardOf } from "../renderers/games/shared";
+import { boardOf, type Board } from "../renderers/games/shared";
 import { simulateBomberman } from "../renderers/games/bomberman/core";
 import { bombermanRenderer } from "../renderers/games/bomberman/renderer";
 import { simulateBreakout } from "../renderers/games/breakout/core";
 import { breakoutRenderer } from "../renderers/games/breakout/renderer";
-import { simulateGalaga } from "../renderers/games/galaga/core";
+import {
+  GALAGA_MAX_FRAMES,
+  simulateGalaga,
+} from "../renderers/games/galaga/core";
 import { galagaRenderer } from "../renderers/games/galaga/renderer";
 import { simulateMinesweeper } from "../renderers/games/minesweeper/core";
 import { minesweeperRenderer } from "../renderers/games/minesweeper/renderer";
@@ -163,56 +166,118 @@ it("renders all eight arcade games with dedicated layers", () => {
   }
 });
 
-it("simulates galaga with formation enemies, lasers and explosions", () => {
+it("simulates galaga with tiered HP, multi-bullet fire and wave phases", () => {
   const board = demoBoard();
   const sim = simulateGalaga(board);
   expect(JSON.stringify(simulateGalaga(board))).toBe(JSON.stringify(sim));
 
-  expect(sim.enemyCount).toBe(sim.enemies.length);
-  expect(sim.enemyCount).toBeGreaterThan(0);
-  expect(sim.columns.length).toBeLessThanOrEqual(10);
+  const active = board.points.filter((p) => p.level > 0);
+  expect(sim.enemyCount).toBe(active.length);
+  expect(sim.enemies.length).toBe(sim.enemyCount);
+  expect(sim.totalHp).toBe(sim.enemies.reduce((sum, e) => sum + e.tier, 0));
   expect(
-    sim.enemies.every(
-      (e) => sim.columns.includes(e.x) && board.levels[e.x][e.y] >= 1,
-    ),
+    sim.enemies.every((e) => e.tier === Math.min(3, board.levels[e.x][e.y])),
   ).toBe(true);
-  expect(sim.enemies.every((e) => e.points === 10 * e.level)).toBe(true);
-  const killed = sim.enemies.filter((e) => !e.alive);
-  expect(killed.length).toBe(sim.kills);
-  expect(sim.explosions.length).toBe(sim.kills);
-  expect(sim.kills).toBeGreaterThan(0);
   for (const e of sim.enemies) {
-    if (e.hitFrame === null) expect(e.alive).toBe(true);
-    else {
-      expect(e.alive).toBe(false);
-      expect(e.hitFrame).toBeGreaterThan(0);
-      expect(e.hitFrame).toBeLessThan(sim.totalFrames);
+    expect(e.kind).toBe(
+      e.tier === 3 ? "boss" : e.tier === 2 ? "cluster" : "drone",
+    );
+    expect(e.hitFrames.length).toBeLessThanOrEqual(e.tier);
+    for (let i = 1; i < e.hitFrames.length; i++) {
+      expect(e.hitFrames[i]).toBeGreaterThan(e.hitFrames[i - 1]);
+    }
+    const dead = e.hitFrames.length === e.tier;
+    expect(e.killFrame === null).toBe(!dead);
+    if (dead) expect(e.killFrame).toBe(e.hitFrames[e.tier - 1]);
+    expect(e.stages.length).toBeGreaterThan(0);
+    for (const stage of e.stages) {
+      expect(stage.endFrame).toBeGreaterThan(stage.startFrame);
     }
   }
-  expect(sim.score).toBe(sim.scoreEvents.reduce((sum, e) => sum + e.points, 0));
-  expect(sim.score).toBe(sim.explosions.reduce((sum, e) => sum + e.points, 0));
-  expect(sim.scoreEvents[sim.scoreEvents.length - 1].score).toBe(sim.score);
-  const killFrames = sim.explosions.map((e) => e.frame);
-  expect([...killFrames].sort((a, b) => a - b)).toEqual(killFrames);
-
-  expect(sim.bullets.length).toBeGreaterThan(0);
-  for (const b of sim.bullets) {
-    expect(sim.columns).toContain(b.x);
-    expect(b.spawnFrame).toBeGreaterThanOrEqual(1);
-    expect(b.endFrame).toBeGreaterThan(b.spawnFrame);
-    expect(b.track[0].frame).toBe(b.spawnFrame);
-    expect(b.track[b.track.length - 1].frame).toBeLessThanOrEqual(
-      Math.min(140, sim.totalFrames - 10),
-    );
-    for (let i = 1; i < b.track.length; i++) {
-      expect(b.track[i].frame).toBeGreaterThan(b.track[i - 1].frame);
-      expect(b.track[i].y).toBeLessThanOrEqual(b.track[i - 1].y);
+  const killed = sim.enemies.filter((e) => e.killFrame !== null);
+  expect(sim.kills).toBe(killed.length);
+  expect(sim.hitCount).toBe(
+    sim.enemies.reduce((sum, e) => sum + e.hitFrames.length, 0),
+  );
+  expect(sim.hitCount).toBeGreaterThan(0);
+  expect(sim.bursts.length).toBe(sim.hitCount);
+  expect(sim.bursts.filter((b) => b.dead).length).toBe(sim.kills);
+  for (const burst of sim.bursts) {
+    expect(burst.frame).toBeGreaterThanOrEqual(0);
+    expect(burst.frame).toBeLessThan(sim.totalFrames);
+    if (burst.dead) {
+      expect(burst.lifetime).toBe(6);
+      expect(burst.maxRadius).toBe(30);
+      expect(burst.particles).toBe(9);
+    } else {
+      expect(burst.lifetime).toBe(3);
+      expect(burst.maxRadius).toBe(12);
+      expect(burst.particles).toBe(4);
     }
+  }
+
+  const impacted = sim.bullets.filter((b) => b.impactFrame < sim.totalFrames);
+  expect(impacted.length).toBe(sim.hitCount);
+  expect(sim.bullets.length).toBeGreaterThanOrEqual(sim.hitCount);
+  expect(sim.maxConcurrentBullets).toBeGreaterThanOrEqual(2);
+  for (const b of sim.bullets) {
+    expect(b.column).toBeGreaterThanOrEqual(0);
+    expect(b.column).toBeLessThan(board.w);
+    expect(b.target).toBe(`${b.column}:${b.row}`);
+    expect(board.levels[b.column][b.row]).toBeGreaterThan(0);
+    expect(b.spawnFrame).toBeGreaterThanOrEqual(0);
+    expect(b.spawnFrame).toBeLessThan(sim.totalFrames);
+    expect(b.impactFrame - b.spawnFrame).toBe(5);
   }
   expect(sim.ship[0].frame).toBe(0);
-  expect(sim.ship[sim.ship.length - 1].frame).toBe(sim.totalFrames - 10);
+  expect(sim.ship[sim.ship.length - 1].frame).toBe(sim.totalFrames);
   expect(sim.ship.every((p) => p.x >= 0 && p.x <= board.w - 1)).toBe(true);
-  expect(sim.totalFrames).toBeLessThanOrEqual(150);
+  for (let i = 1; i < sim.ship.length; i++) {
+    expect(sim.ship[i].frame).toBeGreaterThan(sim.ship[i - 1].frame);
+  }
+  expect(sim.totalFrames).toBeLessThanOrEqual(GALAGA_MAX_FRAMES);
+});
+
+it("clears a sparse galaga board and downgrades enemy kind with HP", () => {
+  const board: Board = {
+    w: 5,
+    h: 3,
+    levels: [
+      [0, 1, 0],
+      [2, 0, 1],
+      [0, 0, 0],
+      [0, 3, 0],
+      [1, 0, 0],
+    ],
+    points: [],
+  };
+  const sim = simulateGalaga(board);
+  expect(sim.enemyCount).toBe(5);
+  expect(sim.totalHp).toBe(8);
+  expect(sim.kills).toBe(sim.enemyCount);
+  expect(sim.enemies.every((e) => e.killFrame !== null)).toBe(true);
+  expect(sim.enemies.every((e) => e.hitFrames.length === e.tier)).toBe(true);
+  expect(sim.hitCount).toBe(sim.totalHp);
+  expect(sim.bursts.length).toBe(sim.totalHp);
+  expect(sim.bursts.filter((b) => b.dead).length).toBe(sim.enemyCount);
+  expect(sim.totalFrames).toBeLessThan(GALAGA_MAX_FRAMES);
+
+  const boss = sim.enemies.find((e) => e.tier === 3)!;
+  expect(boss.stages.map((s) => s.kind)).toEqual(["boss", "cluster", "drone"]);
+  expect(boss.stages.map((s) => s.startFrame)).toEqual([
+    0,
+    boss.hitFrames[0],
+    boss.hitFrames[1],
+  ]);
+  expect(boss.stages.map((s) => s.endFrame)).toEqual(boss.hitFrames);
+  const cluster = sim.enemies.find((e) => e.tier === 2)!;
+  expect(cluster.stages.map((s) => s.kind)).toEqual(["cluster", "drone"]);
+  expect(
+    sim.enemies.find((e) => e.tier === 1)!.stages.map((s) => s.kind),
+  ).toEqual(["drone"]);
+
+  const lastImpact = Math.max(...sim.bursts.map((b) => b.frame));
+  expect(sim.totalFrames).toBe(lastImpact + 6);
 });
 
 it("simulates minesweeper with mines, flood reveals, flags and scoring", () => {
