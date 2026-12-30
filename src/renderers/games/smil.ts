@@ -295,6 +295,8 @@ export const buildSmilSvg = (args: {
   gridTop?: number;
   css?: string[];
   defs?: string;
+  /** 画在背景之上、贡献格之下的装饰层（星空等）。 */
+  backdrop?: string;
   body: string[];
   cellDecorator?: SmilCellDecorator;
 }) => {
@@ -358,6 +360,7 @@ export const buildSmilSvg = (args: {
     defs ? `<defs>${defs}</defs>` : "",
     `<style>${minifyCss(fullCss)}</style>`,
     `<rect class="bg" x="0" y="0" width="${width}" height="${height}"/>`,
+    args.backdrop ?? "",
     ...cellRects,
     ...labels,
     ...body,

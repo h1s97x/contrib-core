@@ -44,7 +44,14 @@ it("registers every game as a renderer", () => {
   }
 });
 
-const smilGames = new Set(["pacman", "snake", "breakout", "tetris"]);
+const smilGames = new Set([
+  "pacman",
+  "snake",
+  "breakout",
+  "tetris",
+  "galaga",
+  "minesweeper",
+]);
 
 for (const name of [
   "pacman",

@@ -1,302 +1,210 @@
-import { h } from "../../../render/xml-utils";
 import type { RenderContext, RenderOptions, Renderer } from "../../types";
+import { boardOf } from "../shared";
 import {
-  animationRule,
-  boardOf,
-  buildArcadeSvg,
-  durationMs,
-  motionKeyframes,
-  stateKeyframes,
-} from "../shared";
+  GRID_TOP,
+  PITCH,
+  blinkVisible,
+  buildSmilSvg,
+  cellCenterX,
+  cellCenterY,
+  fmt,
+  timelineSeconds,
+  toggleAnim,
+  translateAnim,
+} from "../smil";
 import { simulateMinesweeper } from "./core";
 
-const center = (cell: number, i: number) => i * cell + cell / 2;
-const keyOf = (x: number, y: number) => `${x}:${y}`;
+const NUM_COLORS = [
+  "",
+  "#1f4acc",
+  "#1b7f37",
+  "#b01e1e",
+  "#5b2ca3",
+  "#7d1a1a",
+  "#00838f",
+  "#111111",
+  "#495057",
+];
+
+const FLAG_SYMBOL = `<symbol id="ms-flag" viewBox="0 0 20 20"><rect x="6" y="3" width="2" height="13" fill="#111827"/><rect x="4.5" y="15" width="6" height="2" rx=".6" fill="#111827"/><path d="M8 3.5L15 5.8L8 8.2Z" fill="#e11d48" stroke="#7f1d1d" stroke-width=".6"/></symbol>`;
+
+const MINE_SYMBOL = `<symbol id="ms-mine" viewBox="0 0 20 20"><g fill="#111827"><rect x="9" y="3" width="2" height="14"/><rect x="3" y="9" width="14" height="2"/><rect x="9" y="3" width="2" height="14" transform="rotate(45 10 10)"/><rect x="9" y="3" width="2" height="14" transform="rotate(-45 10 10)"/><circle cx="10" cy="10" r="4.4"/></g><rect x="8" y="7.2" width="2" height="2" fill="#f1f5f9"/></symbol>`;
+
+const POINTER_SYMBOL = `<symbol id="ms-pointer" viewBox="0 0 20 20"><path d="M4 2L4 16.5L8 13L10.7 18.6L13.2 17.4L10.6 12L15.6 12Z" fill="#fff" stroke="#0f172a" stroke-width="1.1" stroke-linejoin="round"/></symbol>`;
+
+const tileBase = (x: number, y: number) => {
+  const px = x * PITCH;
+  const py = GRID_TOP + y * PITCH;
+  return `<rect class="msTile" x="${px}" y="${py}" width="20" height="20" rx="3"/><rect class="msHi" x="${
+    px + 2.5
+  }" y="${py + 1.6}" width="15" height="1.6" rx=".8"/><rect class="msLo" x="${
+    px + 2.5
+  }" y="${py + 16.8}" width="15" height="1.6" rx=".8"/>`;
+};
 
 const minesweeperSvg = (
   context: RenderContext,
   options: RenderOptions,
   board: ReturnType<typeof boardOf>,
 ) => {
-  const { sizeCell, sizeDot } = options.drawOptions;
   const sim = simulateMinesweeper(board);
   const total = sim.totalFrames;
-  const dur = durationMs(options, total);
-  const m = (sizeCell - sizeDot) / 2;
-  const rx =
-    options.drawOptions.sizeDotBorderRadius ||
-    Math.min(3, options.drawOptions.sizeDot * 0.2);
-  const css: string[] = [
-    `.msFrame{fill:none;stroke:#64748b;stroke-width:1.4;opacity:.7}`,
-    `.msRivet{fill:#94a3b8;opacity:.8}`,
-    `.msHud{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;font-weight:700;letter-spacing:1px}`,
-    `.msScore{fill:#0d9488}`,
-    `.msMines{fill:#dc2626}`,
-    `.msTitle{fill:#2563eb}`,
-    `.msPop{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:8px;font-weight:700;fill:#f59e0b;stroke:#78350f;stroke-width:.35;paint-order:stroke}`,
-    `.msC{fill:var(--g0);stroke:#64748b;stroke-opacity:.55;stroke-width:.9}`,
-    `.msNum{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:8px;font-weight:800;stroke:#0f172a;stroke-width:1.8;paint-order:stroke;stroke-linejoin:round}`,
-    `.msN1{fill:#93c5fd}.msN2{fill:#86efac}.msN3{fill:#fca5a5}.msN4{fill:#d8b4fe}`,
-    `.msN5{fill:#fdba74}.msN6{fill:#67e8f9}.msN7{fill:#e2e8f0}.msN8{fill:#cbd5e1}`,
-    `.msPole{fill:none;stroke:#475569;stroke-width:1;stroke-linecap:round}`,
-    `.msFlag{fill:#ef4444;stroke:#7f1d1d;stroke-width:.6}`,
-    `.msBase{fill:none;stroke:#334155;stroke-width:1.2;stroke-linecap:round}`,
-    `.msCursor{fill:none;stroke:#f59e0b;stroke-width:1.5;animation:msPulse .45s ease-in-out infinite alternate}`,
-    `.msCross{fill:none;stroke:#fbbf24;stroke-width:1;stroke-linecap:round}`,
-    `@keyframes msPulse{from{opacity:.55}to{opacity:1}}`,
+  const duration = timelineSeconds(options, total, 1500);
+  const gridTop = GRID_TOP;
+  const height = gridTop + board.h * PITCH;
+  const css = [
+    // 贡献格在 DOM 中保留（计数用），但扫雷棋盘用经典灰格覆盖。
+    ".g{opacity:0}",
+    // 配色对齐经典扫雷：未翻开浅灰、翻开略深、地雷红。
+    ".msTile{fill:#ebedf0;stroke:#000;stroke-opacity:.18}",
+    ".msHi{fill:#fff;opacity:.7}",
+    ".msLo{fill:#94a3b8;opacity:.35}",
+    ".msRevealed{fill:#d7dde5;stroke:#000;stroke-opacity:.18}",
+    ".msMineBg{fill:#f28b82;stroke:#d94841;stroke-opacity:.5}",
+    ".msNum{font-family:Verdana,Geneva,sans-serif;font-size:12px;font-weight:700}",
+    ".msRipple{fill:none;stroke:#f59e0b;stroke-width:1.6}",
+    ".msPop{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:700;fill:#d97706;stroke:var(--bg);stroke-width:.4;paint-order:stroke}",
   ];
-  const body: string[] = [
-    h("rect", {
-      class: "msFrame",
-      x: -5,
-      y: -5,
-      width: (board.w * sizeCell + 10).toFixed(1),
-      height: (board.h * sizeCell + 10).toFixed(1),
-      rx: 4,
-    }),
-    `<circle class="msRivet" cx="-1.5" cy="-1.5" r="1.4"/><circle class="msRivet" cx="${(board.w * sizeCell + 1.5).toFixed(1)}" cy="-1.5" r="1.4"/><circle class="msRivet" cx="-1.5" cy="${(board.h * sizeCell + 1.5).toFixed(1)}" r="1.4"/><circle class="msRivet" cx="${(board.w * sizeCell + 1.5).toFixed(1)}" cy="${(board.h * sizeCell + 1.5).toFixed(1)}" r="1.4"/>`,
-  ];
+  const defs = [FLAG_SYMBOL, MINE_SYMBOL, POINTER_SYMBOL].join("");
+  const boardBody: string[] = [];
 
-  const revealFrameOf = new Map<string, number>();
-  for (const r of sim.reveals) revealFrameOf.set(keyOf(r.x, r.y), r.frame);
-  const coverGroups = new Map<number, string[]>();
-  const steadyCovers: string[] = [];
-  for (const p of board.points) {
-    const rect = h("rect", {
-      class: "msC",
-      x: (p.x * sizeCell + m).toFixed(1),
-      y: (p.y * sizeCell + m).toFixed(1),
-      width: sizeDot,
-      height: sizeDot,
-      rx,
-    });
-    const frame = revealFrameOf.get(keyOf(p.x, p.y));
-    if (frame === undefined) {
-      steadyCovers.push(rect);
-    } else {
-      const group = coverGroups.get(frame) ?? [];
-      group.push(rect);
-      coverGroups.set(frame, group);
-    }
-  }
-  const coverFrames = Array.from(coverGroups.keys()).sort((a, b) => a - b);
-  let coverCssIndex = 0;
-  coverFrames.forEach((frame) => {
-    const rects = coverGroups.get(frame)!;
-    if (frame === 0) {
-      body.push(`<g style="opacity:0">${rects.join("")}</g>`);
-      return;
-    }
-    const id = `msCv${coverCssIndex++}`;
-    css.push(
-      ...stateKeyframes(
-        id,
-        total,
-        "opacity:1",
-        [{ frame, style: "opacity:0" }],
-        options,
-      ),
-    );
-    body.push(`<g class="${id}" style="opacity:1">${rects.join("")}</g>`);
-  });
-  if (steadyCovers.length) body.push(`<g>${steadyCovers.join("")}</g>`);
+  // 未翻开的经典灰格（含上下倒角高光/阴影）。
+  for (const p of board.points) boardBody.push(tileBase(p.x, p.y));
 
-  // 数字按翻开帧分组，用一组透明度关键帧控制整片出现。
-  const numberGroups = new Map<number, string[]>();
+  // 翻开的格子：同一帧的合并成一组，一次切换显隐。
+  const revealGroups = new Map<
+    number,
+    { x: number; y: number; frame: number; number: number }[]
+  >();
   for (const r of sim.reveals) {
-    if (r.number <= 0) continue;
-    const text = `<text class="msNum msN${r.number}" x="${center(sizeCell, r.x).toFixed(1)}" y="${(center(sizeCell, r.y) + 2.9).toFixed(1)}" text-anchor="middle">${r.number}</text>`;
-    const group = numberGroups.get(r.frame) ?? [];
-    group.push(text);
-    numberGroups.set(r.frame, group);
+    const group = revealGroups.get(r.frame) ?? [];
+    group.push(r);
+    revealGroups.set(r.frame, group);
   }
-  const numberFrames = Array.from(numberGroups.keys()).sort((a, b) => a - b);
-  let numberCssIndex = 0;
-  numberFrames.forEach((frame) => {
-    const texts = numberGroups.get(frame)!;
-    if (frame === 0) {
-      body.push(`<g style="opacity:1">${texts.join("")}</g>`);
-      return;
+  for (const frame of Array.from(revealGroups.keys()).sort((a, b) => a - b)) {
+    const cells = revealGroups.get(frame)!;
+    const parts = cells.map((r) => {
+      const num =
+        r.number > 0
+          ? `<text class="msNum" x="${fmt(
+              cellCenterX(r.x),
+              1,
+            )}" y="${fmt(cellCenterY(r.y, gridTop) + 4.3, 1)}" text-anchor="middle" fill="${
+              NUM_COLORS[Math.min(8, Math.max(1, r.number))]
+            }">${r.number}</text>`
+          : "";
+      return `<rect class="msRevealed" x="${r.x * PITCH}" y="${
+        gridTop + r.y * PITCH
+      }" width="20" height="20" rx="3"/>${num}`;
+    });
+    if (frame <= 0) {
+      boardBody.push(`<g>${parts.join("")}</g>`);
+    } else {
+      boardBody.push(
+        `<g opacity="0">${toggleAnim(
+          "opacity",
+          "0",
+          [{ frame, value: "1" }],
+          total,
+          duration,
+        )}${parts.join("")}</g>`,
+      );
     }
-    const id = `msNv${numberCssIndex++}`;
-    css.push(
-      ...stateKeyframes(
-        id,
-        total,
-        "opacity:0",
-        [{ frame, style: "opacity:1" }],
-        options,
-      ),
-    );
-    body.push(`<g class="${id}" style="opacity:0">${texts.join("")}</g>`);
-  });
-
-  // 小旗标在雷格上，按放置帧出现。
-  sim.flags.forEach((flag, i) => {
-    const id = `msFk${i}`;
-    css.push(
-      ...stateKeyframes(
-        id,
-        total,
-        "opacity:0",
-        [{ frame: flag.frame, style: "opacity:1" }],
-        options,
-      ),
-    );
-    body.push(
-      `<g transform="translate(${center(sizeCell, flag.x).toFixed(1)},${center(sizeCell, flag.y).toFixed(1)})"><g class="${id}" style="opacity:0"><path class="msPole" d="M-1.4 4.2V-4.4"/><path class="msFlag" d="M-1.2 -4.5L4.5 -2.6L-1.2 -.7Z"/><path class="msBase" d="M-3.2 4.2H1.4"/></g></g>`,
-    );
-  });
-
-  // 光标：按操作顺序在格子间移动。
-  const firstCursor = sim.cursor[0];
-  const cursorInitial = `translate(${center(sizeCell, firstCursor.x).toFixed(1)}px,${center(sizeCell, firstCursor.y).toFixed(1)}px)`;
-  const cursorStops = sim.cursor
-    .filter((p) => p.frame > 0)
-    .map((p) => ({
-      frame: p.frame,
-      style: `transform:translate(${center(sizeCell, p.x).toFixed(1)}px,${center(sizeCell, p.y).toFixed(1)}px)`,
-    }));
-  css.push(
-    motionKeyframes("msCurT", total, `transform:${cursorInitial}`, cursorStops),
-    animationRule("msCurT", dur),
-  );
-  body.push(
-    `<g class="msCurT" style="transform:${cursorInitial}"><rect class="msCursor" x="-6.2" y="-6.2" width="12.4" height="12.4" rx="2"/><path class="msCross" d="M-3.4 0H3.4M0 -3.4V3.4"/></g>`,
-  );
-
-  // 分数 HUD。
-  const scoreStates: { frame: number; score: number }[] = [
-    { frame: 0, score: 0 },
-  ];
-  const scoreStep = Math.max(1, Math.ceil(sim.scoreEvents.length / 22));
-  sim.scoreEvents.forEach((e, i) => {
-    const last = scoreStates[scoreStates.length - 1];
-    if (i === 0) {
-      last.score = e.score;
-      return;
-    }
-    if (i % scoreStep !== 0) return;
-    if (last.frame === e.frame) last.score = e.score;
-    else scoreStates.push({ frame: e.frame, score: e.score });
-  });
-  if (sim.scoreEvents.length) {
-    const finalEvent = sim.scoreEvents[sim.scoreEvents.length - 1];
-    const last = scoreStates[scoreStates.length - 1];
-    if (last.frame === finalEvent.frame) last.score = finalEvent.score;
-    else if (last.score !== finalEvent.score)
-      scoreStates.push({ frame: finalEvent.frame, score: finalEvent.score });
   }
-  scoreStates.forEach((s, i) => {
-    const next = scoreStates[i + 1]?.frame ?? total;
-    const id = `msS${i}`;
-    if (i === 0) {
-      css.push(
-        ...stateKeyframes(
-          id,
-          total,
-          "opacity:1",
-          scoreStates.length > 1 ? [{ frame: next, style: "opacity:0" }] : [],
-          options,
-        ),
-      );
-    } else {
-      css.push(
-        ...stateKeyframes(
-          id,
-          total,
-          "opacity:0",
-          [
-            { frame: s.frame, style: "opacity:1" },
-            { frame: next, style: "opacity:0" },
-          ],
-          options,
-        ),
-      );
-    }
-    body.push(
-      `<text class="msHud msScore ${id}" style="opacity:${i === 0 ? 1 : 0}" x="4" y="-9">SCORE ${String(s.score).padStart(6, "0")}</text>`,
+
+  // 插旗：红旗插在未翻开的灰格上。
+  sim.flags.forEach((flag) => {
+    boardBody.push(
+      `<g transform="translate(${fmt(
+        cellCenterX(flag.x),
+        1,
+      )},${fmt(cellCenterY(flag.y, gridTop), 1)})" opacity="0">${toggleAnim(
+        "opacity",
+        "0",
+        [{ frame: flag.frame, value: "1" }],
+        total,
+        duration,
+      )}<use href="#ms-flag" width="20" height="20" x="-10" y="-10"/></g>`,
     );
   });
 
-  // 剩余雷数计数器：每插一面旗减一。
-  const mineStates: { frame: number; left: number }[] = [
-    { frame: 0, left: sim.mineCount },
-  ];
-  const flagStep = Math.max(1, Math.ceil(sim.flags.length / 20));
-  sim.flags.forEach((flag, i) => {
-    if ((i + 1) % flagStep !== 0 && i !== sim.flags.length - 1) return;
-    const last = mineStates[mineStates.length - 1];
-    const left = sim.mineCount - (i + 1);
-    if (last.frame === flag.frame) last.left = left;
-    else mineStates.push({ frame: flag.frame, left });
-  });
-  mineStates.forEach((s, i) => {
-    const next = mineStates[i + 1]?.frame ?? total;
-    const id = `msM${i}`;
-    if (i === 0) {
-      css.push(
-        ...stateKeyframes(
-          id,
-          total,
-          "opacity:1",
-          mineStates.length > 1 ? [{ frame: next, style: "opacity:0" }] : [],
-          options,
-        ),
-      );
-    } else {
-      css.push(
-        ...stateKeyframes(
-          id,
-          total,
-          "opacity:0",
-          [
-            { frame: s.frame, style: "opacity:1" },
-            { frame: next, style: "opacity:0" },
-          ],
-          options,
-        ),
-      );
-    }
-    body.push(
-      `<text class="msHud msMines ${id}" style="opacity:${i === 0 ? 1 : 0}" x="${(board.w * sizeCell * 0.5).toFixed(1)}" y="-9" text-anchor="middle">MINES ${String(Math.max(0, s.left)).padStart(3, "0")}</text>`,
+  // 收尾阶段亮出全部地雷：红格 + 黑色地雷图标。
+  const mineShow = Math.max(1, total - 10);
+  sim.flags.forEach((flag) => {
+    boardBody.push(
+      `<g transform="translate(${fmt(
+        cellCenterX(flag.x),
+        1,
+      )},${fmt(cellCenterY(flag.y, gridTop), 1)})" opacity="0">${toggleAnim(
+        "opacity",
+        "0",
+        [{ frame: mineShow, value: "1" }],
+        total,
+        duration,
+      )}<rect class="msMineBg" x="-10" y="-10" width="20" height="20" rx="3"/><use href="#ms-mine" width="20" height="20" x="-10" y="-10"/></g>`,
     );
   });
-  body.push(
-    `<text class="msHud msTitle" x="${(board.w * sizeCell).toFixed(1)}" y="-9" text-anchor="end">MINESWEEPER ×${sim.revealedCount}</text>`,
-  );
 
-  // 得分飘字。
-  const popStep = Math.max(1, Math.ceil(sim.scoreEvents.length / 20));
+  // 得分飘字：抽样控制数量。
+  const popStep = Math.max(1, Math.ceil(sim.scoreEvents.length / 12));
   sim.scoreEvents
     .filter((_, i) => i % popStep === 0)
-    .forEach((e, i) => {
-      const id = `msPop${i}`;
-      const start = Math.max(1, e.frame);
-      const end = Math.min(total, start + 6);
-      css.push(
-        ...stateKeyframes(
-          id,
+    .slice(0, 12)
+    .forEach((e) => {
+      const start = e.frame;
+      const end = Math.min(total - 0.01, Math.max(1, start) + 6);
+      boardBody.push(
+        `<text class="msPop" x="${fmt(cellCenterX(e.x), 1)}" y="${fmt(
+          cellCenterY(e.y, gridTop) - 8,
+          1,
+        )}" text-anchor="middle" opacity="0">+${e.points}${blinkVisible(
+          start,
+          end,
           total,
-          "opacity:0",
-          [
-            { frame: start, style: "opacity:1" },
-            { frame: end, style: "opacity:0" },
-          ],
-          options,
-        ),
-      );
-      body.push(
-        `<text class="msPop ${id}" style="opacity:0" x="${center(sizeCell, e.x).toFixed(1)}" y="${(e.y * sizeCell - 1).toFixed(1)}" text-anchor="middle">+${e.points}</text>`,
+          duration,
+        )}</text>`,
       );
     });
 
-  return buildArcadeSvg({
+  // 点击涟漪：每次翻格/插旗在格心扩散一圈。
+  const rippleStep = Math.max(1, Math.ceil(sim.actions.length / 28));
+  const ripples: string[] = [];
+  sim.actions
+    .filter((_, i) => i % rippleStep === 0)
+    .slice(0, 28)
+    .forEach((action) => {
+      const start = Math.max(1, action.frame);
+      const end = Math.min(total - 0.01, start + 2);
+      ripples.push(
+        `<g transform="translate(${fmt(
+          cellCenterX(action.x),
+          1,
+        )},${fmt(cellCenterY(action.y, gridTop), 1)})" opacity="0">${blinkVisible(
+          start,
+          end,
+          total,
+          duration,
+        )}<circle class="msRipple" r="3"><animate attributeName="r" values="2;11" dur=".45s" repeatCount="indefinite"/><animate attributeName="opacity" values=".9;0" dur=".45s" repeatCount="indefinite"/></circle></g>`,
+      );
+    });
+
+  // 鼠标指针：按操作顺序在格子间移动。
+  const cur0 = sim.cursor[0];
+  const cursorTrack = translateAnim(sim.cursor, total, duration, gridTop);
+  const cursor = `<g class="msCursorT" transform="translate(${fmt(
+    cellCenterX(cur0.x),
+    1,
+  )},${fmt(cellCenterY(cur0.y, gridTop), 1)})">${cursorTrack}<use href="#ms-pointer" width="18" height="18" x="-3.6" y="-1.8"/></g>`;
+
+  return buildSmilSvg({
     context,
     options,
     name: "minesweeper",
+    height,
+    gridTop,
     css,
-    body,
+    defs,
+    body: [`<g class="msFrame">${boardBody.join("")}</g>`, ...ripples, cursor],
   });
 };
 
