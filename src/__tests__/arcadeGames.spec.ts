@@ -2,6 +2,10 @@ import { expect, it } from "bun:test";
 import { boardOf } from "../renderers/games/shared";
 import { simulateBreakout } from "../renderers/games/breakout/core";
 import { breakoutRenderer } from "../renderers/games/breakout/renderer";
+import { simulateGalaga } from "../renderers/games/galaga/core";
+import { galagaRenderer } from "../renderers/games/galaga/renderer";
+import { simulateMinesweeper } from "../renderers/games/minesweeper/core";
+import { minesweeperRenderer } from "../renderers/games/minesweeper/renderer";
 import { simulatePacman } from "../renderers/games/pacman/core";
 import { simulateSnake } from "../renderers/games/snake/core";
 import { simulateTetris } from "../renderers/games/tetris/core";
@@ -155,7 +159,7 @@ it("simulates tetris with falling pieces, clears and scoring", () => {
   expect(sim.totalFrames).toBeLessThanOrEqual(142);
 });
 
-it("renders breakout and tetris with their dedicated arcade layers", () => {
+it("renders breakout, tetris, galaga and minesweeper with dedicated arcade layers", () => {
   const cells: Cell[] = [];
   let seed = 99;
   for (let x = 0; x < 53; x++)
@@ -173,6 +177,8 @@ it("renders breakout and tetris with their dedicated arcade layers", () => {
   for (const [name, marker, renderer] of [
     ["breakout", "bkBallT", breakoutRenderer],
     ["tetris", "ttFrame", tetrisRenderer],
+    ["galaga", "glShipT", galagaRenderer],
+    ["minesweeper", "msFrame", minesweeperRenderer],
   ] as const) {
     const svg = renderer.createSvg(createRenderContext(grid, cells), options);
     expect(svg).toContain(`${name} arcade`);
@@ -182,4 +188,112 @@ it("renders breakout and tetris with their dedicated arcade layers", () => {
     const again = renderer.createSvg(createRenderContext(grid, cells), options);
     expect(again).toBe(svg);
   }
+});
+
+it("simulates galaga with formation enemies, lasers and explosions", () => {
+  const board = demoBoard();
+  const sim = simulateGalaga(board);
+  expect(JSON.stringify(simulateGalaga(board))).toBe(JSON.stringify(sim));
+
+  expect(sim.enemyCount).toBe(sim.enemies.length);
+  expect(sim.enemyCount).toBeGreaterThan(0);
+  expect(sim.columns.length).toBeLessThanOrEqual(10);
+  expect(
+    sim.enemies.every(
+      (e) => sim.columns.includes(e.x) && board.levels[e.x][e.y] >= 1,
+    ),
+  ).toBe(true);
+  expect(sim.enemies.every((e) => e.points === 10 * e.level)).toBe(true);
+  const killed = sim.enemies.filter((e) => !e.alive);
+  expect(killed.length).toBe(sim.kills);
+  expect(sim.explosions.length).toBe(sim.kills);
+  expect(sim.kills).toBeGreaterThan(0);
+  for (const e of sim.enemies) {
+    if (e.hitFrame === null) expect(e.alive).toBe(true);
+    else {
+      expect(e.alive).toBe(false);
+      expect(e.hitFrame).toBeGreaterThan(0);
+      expect(e.hitFrame).toBeLessThan(sim.totalFrames);
+    }
+  }
+  expect(sim.score).toBe(sim.scoreEvents.reduce((sum, e) => sum + e.points, 0));
+  expect(sim.score).toBe(sim.explosions.reduce((sum, e) => sum + e.points, 0));
+  expect(sim.scoreEvents[sim.scoreEvents.length - 1].score).toBe(sim.score);
+  const killFrames = sim.explosions.map((e) => e.frame);
+  expect([...killFrames].sort((a, b) => a - b)).toEqual(killFrames);
+
+  expect(sim.bullets.length).toBeGreaterThan(0);
+  for (const b of sim.bullets) {
+    expect(sim.columns).toContain(b.x);
+    expect(b.spawnFrame).toBeGreaterThanOrEqual(1);
+    expect(b.endFrame).toBeGreaterThan(b.spawnFrame);
+    expect(b.track[0].frame).toBe(b.spawnFrame);
+    expect(b.track[b.track.length - 1].frame).toBeLessThanOrEqual(
+      Math.min(140, sim.totalFrames - 10),
+    );
+    for (let i = 1; i < b.track.length; i++) {
+      expect(b.track[i].frame).toBeGreaterThan(b.track[i - 1].frame);
+      expect(b.track[i].y).toBeLessThanOrEqual(b.track[i - 1].y);
+    }
+  }
+  expect(sim.ship[0].frame).toBe(0);
+  expect(sim.ship[sim.ship.length - 1].frame).toBe(sim.totalFrames - 10);
+  expect(sim.ship.every((p) => p.x >= 0 && p.x <= board.w - 1)).toBe(true);
+  expect(sim.totalFrames).toBeLessThanOrEqual(150);
+});
+
+it("simulates minesweeper with mines, flood reveals, flags and scoring", () => {
+  const board = demoBoard();
+  const sim = simulateMinesweeper(board);
+  expect(JSON.stringify(simulateMinesweeper(board))).toBe(JSON.stringify(sim));
+
+  expect(sim.mineCount).toBe(sim.mines.length);
+  expect(sim.mineCount).toBeGreaterThan(0);
+  expect(sim.mineCount).toBeLessThanOrEqual(36);
+  const mineKeys = new Set(sim.mines.map((m) => `${m.x}:${m.y}`));
+  for (const m of sim.mines) expect(m.level).toBe(board.levels[m.x][m.y]);
+
+  const startX = Math.floor(board.w / 2);
+  const startY = Math.floor(board.h / 2);
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++)
+      expect(mineKeys.has(`${startX + dx}:${startY + dy}`)).toBe(false);
+  expect(
+    sim.reveals.some(
+      (r) =>
+        r.x === startX && r.y === startY && r.frame === 0 && r.number === 0,
+    ),
+  ).toBe(true);
+  expect(sim.reveals.every((r) => !mineKeys.has(`${r.x}:${r.y}`))).toBe(true);
+  expect(sim.flags.every((f) => mineKeys.has(`${f.x}:${f.y}`))).toBe(true);
+  expect(sim.flags.length).toBeGreaterThan(0);
+  expect(sim.revealedCount).toBe(sim.reveals.length);
+  expect(sim.flaggedCount).toBe(sim.flags.length);
+  expect(sim.reveals.length + sim.flags.length).toBeLessThanOrEqual(
+    board.w * board.h,
+  );
+
+  for (const r of sim.reveals.slice(0, 40)) {
+    let count = 0;
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        if (mineKeys.has(`${r.x + dx}:${r.y + dy}`)) count++;
+      }
+    expect(r.number).toBe(count);
+  }
+
+  const frames = sim.actions.map((a) => a.frame);
+  expect(frames[0]).toBe(0);
+  expect([...frames].sort((a, b) => a - b)).toEqual(frames);
+  expect(new Set(frames).size).toBe(frames.length);
+  expect(sim.score).toBe(sim.actions.reduce((sum, a) => sum + a.points, 0));
+  expect(sim.scoreEvents.length).toBe(sim.actions.length);
+  expect(sim.scoreEvents[sim.scoreEvents.length - 1].score).toBe(sim.score);
+  expect(sim.cursor.length).toBe(sim.actions.length);
+  expect(sim.cursor[0].frame).toBe(0);
+  expect(sim.cursor[sim.cursor.length - 1].frame).toBe(sim.totalFrames - 10);
+  expect(sim.cursor.every((c, i) => c.frame === i)).toBe(true);
+  expect(sim.actions.every((a) => a.frame < sim.totalFrames)).toBe(true);
+  expect(sim.totalFrames).toBeLessThanOrEqual(150);
 });

@@ -43,7 +43,7 @@ it("registers every game as a renderer", () => {
   }
 });
 
-const legacyGames = ["galaga", "puzzle-bobble", "bomberman", "minesweeper"];
+const legacyGames = ["puzzle-bobble", "bomberman"];
 
 for (const name of legacyGames)
   it(`renders ${name} with a complete first frame and bounded animation`, () => {
@@ -59,7 +59,14 @@ for (const name of legacyGames)
     expect(svg.length).toBeLessThan(120_000);
   });
 
-for (const name of ["pacman", "snake", "breakout", "tetris"])
+for (const name of [
+  "pacman",
+  "snake",
+  "breakout",
+  "tetris",
+  "galaga",
+  "minesweeper",
+])
   it(`renders ${name} with a dedicated arcade renderer under 200KB`, () => {
     const svg = render(name);
     expect(svg).toContain("<svg");

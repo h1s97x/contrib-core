@@ -6,6 +6,8 @@ import type { Cell } from "../sources";
 import type { Grid, Snake } from "../types";
 import { createGameRenderer, gameplayFactories } from "./gameplay";
 import { breakoutRenderer } from "./games/breakout/renderer";
+import { galagaRenderer } from "./games/galaga/renderer";
+import { minesweeperRenderer } from "./games/minesweeper/renderer";
 import { pacmanRenderer } from "./games/pacman/renderer";
 import { arcadeSnakeRenderer } from "./games/snake/renderer";
 import { tetrisRenderer } from "./games/tetris/renderer";
@@ -17,13 +19,13 @@ export const renderers = {
   mosaic: mosaicRenderer,
   pacman: pacmanRenderer,
   breakout: breakoutRenderer,
-  galaga: createGameRenderer("galaga", gameplayFactories.galaga),
+  galaga: galagaRenderer,
   "puzzle-bobble": createGameRenderer(
     "puzzle-bobble",
     gameplayFactories["puzzle-bobble"],
   ),
   bomberman: createGameRenderer("bomberman", gameplayFactories.bomberman),
-  minesweeper: createGameRenderer("minesweeper", gameplayFactories.minesweeper),
+  minesweeper: minesweeperRenderer,
   tetris: tetrisRenderer,
 } satisfies Record<string, Renderer>;
 
@@ -76,6 +78,8 @@ export { mosaicRenderer };
 export { pacmanRenderer };
 export { arcadeSnakeRenderer };
 export { breakoutRenderer };
+export { galagaRenderer };
+export { minesweeperRenderer };
 export { tetrisRenderer };
 export type {
   AnimationOptions,
