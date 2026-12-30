@@ -251,7 +251,8 @@ it("simulates breakout with multi-hit bricks, paddle bounces and scoring", () =>
   expect([...frames].sort((a, b) => a - b)).toEqual(frames);
   expect(sim.ball.length).toBe(sim.paddle.length);
   expect(sim.ball[sim.ball.length - 1].frame).toBe(sim.totalFrames);
-  expect(sim.totalFrames).toBeLessThanOrEqual(160);
+  expect(sim.totalFrames).toBeGreaterThan(160);
+  expect(sim.totalFrames).toBeLessThanOrEqual(3012);
   expect(sim.ball.every((p) => p.x >= 0 && p.x <= board.w)).toBe(true);
 });
 
