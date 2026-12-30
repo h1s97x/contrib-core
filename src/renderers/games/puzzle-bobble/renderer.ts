@@ -3,54 +3,251 @@ import { boardOf } from "../shared";
 import {
   GRID_TOP,
   PITCH,
-  blinkVisible,
   buildSmilSvg,
   cellCenterX,
   cellCenterY,
   fmt,
   pixelTranslateAnim,
-  spriteFrames,
+  stateAnim,
   timelineSeconds,
-  toggleAnim,
-  translateAnim,
 } from "../smil";
-import { simulatePuzzleBobble } from "./core";
+import {
+  PB_BURST_FRAMES,
+  PB_COLORS,
+  PB_MS_PER_FRAME,
+  simulatePuzzleBobble,
+  type PuzzleSim,
+} from "./core";
 
-const BUBBLE_COLORS = ["#3498db", "#f1c40f", "#e74c3c", "#2ecc71"];
+const colorOf = (index: number) => PB_COLORS[index] ?? PB_COLORS[0];
 
-/** 泡泡颜色按格坐标确定性打散成四色，不再按贡献档位把大片格染成同一种色。 */
-const bubbleColorAt = (x: number, y: number) => {
-  let h = (x * 374761393 + y * 668265263) >>> 0;
-  h = (h ^ (h >>> 13)) >>> 0;
-  h = Math.imul(h, 1274126177) >>> 0;
-  return ((h ^ (h >>> 16)) >>> 0) % BUBBLE_COLORS.length;
+const cellBubbleMarkup = (
+  sim: PuzzleSim,
+  total: number,
+  duration: number,
+  gridTop: number,
+) => {
+  const events = new Map<
+    string,
+    { frame: number; x: number; y: number; color: number }[]
+  >();
+  for (const e of sim.cellEvents) {
+    const key = `${e.x}:${e.y}`;
+    const list = events.get(key) ?? [];
+    list.push(e);
+    events.set(key, list);
+  }
+  const out: string[] = [];
+  for (let x = 0; x < (sim.initialColors.length ?? 0); x++) {
+    const column = sim.initialColors[x] ?? [];
+    for (let y = 0; y < column.length; y++) {
+      const init = column[y] ?? -1;
+      const list = (events.get(`${x}:${y}`) ?? [])
+        .slice()
+        .sort((a, b) => a.frame - b.frame);
+      if (init < 0 && list.length === 0) continue;
+      let visible = init >= 0;
+      let color = init >= 0 ? init : -1;
+      for (const e of list) {
+        if (e.color >= 0 && color < 0) color = e.color;
+      }
+      if (color < 0) continue;
+      const opacityStops: { frame: number; value: string }[] = [];
+      const fillStops: { frame: number; value: string }[] = [];
+      let currentColor = color;
+      let currentVisible = visible;
+      for (const e of list) {
+        const nextVisible = e.color >= 0;
+        if (nextVisible !== currentVisible) {
+          opacityStops.push({
+            frame: e.frame,
+            value: nextVisible ? "1" : "0",
+          });
+          currentVisible = nextVisible;
+        }
+        if (e.color >= 0 && e.color !== currentColor) {
+          fillStops.push({ frame: e.frame, value: colorOf(e.color) });
+          currentColor = e.color;
+        }
+      }
+      const cx = fmt(cellCenterX(x), 1);
+      const cy = fmt(cellCenterY(y, gridTop), 1);
+      out.push(
+        `<circle class="pbBubble" cx="${cx}" cy="${cy}" r="9" fill="${colorOf(
+          color,
+        )}" opacity="${visible ? "1" : "0"}">${stateAnim(
+          "opacity",
+          visible ? "1" : "0",
+          opacityStops,
+          total,
+          duration,
+        )}${stateAnim(
+          "fill",
+          colorOf(color),
+          fillStops,
+          total,
+          duration,
+        )}</circle>`,
+      );
+    }
+  }
+  return out.join("");
 };
 
-/** 36×36 像素风发射炮，两帧交替亮指示灯。 */
-const cannonSymbol = (id: string, frame: number) => {
-  const r = (x: number, y: number, w: number, h: number, fill: string) =>
-    `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}"/>`;
-  return `<symbol id="${id}" viewBox="0 0 36 36">${[
-    r(14, 10, 8, 12, "#64748b"),
-    r(14, 10, 2, 12, "#94a3b8"),
-    r(20, 10, 2, 12, "#475569"),
-    r(12, 8, 12, 4, "#f59e0b"),
-    r(12, 8, 12, 2, "#fbbf24"),
-    r(15, 8, 6, 2, "#92400e"),
-    r(6, 20, 24, 10, "#475569"),
-    r(6, 20, 24, 2, "#64748b"),
-    r(10, 22, 16, 6, "#334155"),
-    r(8, 24, 2, 2, frame === 0 ? "#fbbf24" : "#fde68a"),
-    r(26, 24, 2, 2, frame === 0 ? "#38bdf8" : "#0ea5e9"),
-    r(4, 28, 28, 4, "#1e293b"),
-    r(4, 28, 28, 2, "#0f172a"),
-    r(2, 26, 2, 6, "#334155"),
-    r(32, 26, 2, 6, "#334155"),
-  ].join("")}</symbol>`;
+const popRingMarkup = (
+  pop: PuzzleSim["pops"][number],
+  total: number,
+  duration: number,
+  gridTop: number,
+) => {
+  const t0 = Math.max(0, Math.min(0.999, pop.frame / Math.max(1, total)));
+  const t1 = Math.max(
+    t0 + 0.0001,
+    Math.min(0.9999, (pop.frame + PB_BURST_FRAMES) / Math.max(1, total)),
+  );
+  const mid = t0 + (t1 - t0) * 0.25;
+  const cx = fmt(cellCenterX(pop.x), 1);
+  const cy = fmt(cellCenterY(pop.y, gridTop), 1);
+  return `<circle class="pbRing" cx="${cx}" cy="${cy}" r="9" stroke="${colorOf(
+    pop.color,
+  )}" opacity="0"><animate attributeName="r" calcMode="linear" values="9;9;20;20" keyTimes="0;${fmt(
+    t0,
+    5,
+  )};${fmt(t1, 5)};1" dur="${fmt(duration, 2)}s" repeatCount="indefinite"/><animate attributeName="opacity" calcMode="linear" values="0;0;1;0;0" keyTimes="0;${fmt(
+    t0,
+    5,
+  )};${fmt(mid, 5)};${fmt(t1, 5)};1" dur="${fmt(
+    duration,
+    2,
+  )}s" repeatCount="indefinite"/></circle>`;
 };
 
-const bubbleAt = (color: string, shine = "") =>
-  `<circle class="pbBub" r="9" fill="${color}"/><circle class="pbHi" cx="-3" cy="-3.2" r="2.3">${shine}</circle><circle class="pbHi" cx="2.7" cy="1.3" r="1"/>`;
+const dropMarkup = (
+  drop: PuzzleSim["drops"][number],
+  total: number,
+  duration: number,
+  height: number,
+  gridTop: number,
+) => {
+  const cx = cellCenterX(drop.x);
+  const cy = cellCenterY(drop.y, gridTop);
+  const dir = drop.x % 2 === 0 ? 1 : -1;
+  const fallFrames = 26;
+  const t0 = Math.max(0, Math.min(0.998, drop.frame / Math.max(1, total)));
+  const t1 = Math.max(
+    t0 + 0.0001,
+    Math.min(0.9999, (drop.frame + fallFrames) / Math.max(1, total)),
+  );
+  const endX = cx + dir * 6;
+  const endY = height + 18;
+  return `<circle class="pbBubble" cx="${cx}" cy="${cy}" r="9" fill="${colorOf(
+    drop.color,
+  )}" opacity="0">${stateAnim(
+    "opacity",
+    "0",
+    [
+      { frame: drop.frame, value: "1" },
+      { frame: drop.frame + fallFrames, value: "0" },
+    ],
+    total,
+    duration,
+  )}<animateTransform attributeName="transform" type="translate" calcMode="linear" values="0,0;0,0;${fmt(
+    endX - cx,
+    1,
+  )},${fmt(endY - cy, 1)};${fmt(endX - cx, 1)},${fmt(
+    endY - cy,
+    1,
+  )}" keyTimes="0;${fmt(t0, 5)};${fmt(t1, 5)};1" dur="${fmt(
+    duration,
+    2,
+  )}s" repeatCount="indefinite"/></circle>`;
+};
+
+const barrelTrack = (sim: PuzzleSim, total: number, duration: number) => {
+  const keys: { frame: number; value: string }[] = [];
+  const push = (frame: number, value: string) => {
+    const f = Math.max(0, Math.min(total, frame));
+    if (keys.length && f <= keys[keys.length - 1]!.frame) {
+      keys[keys.length - 1]!.value = value;
+      return;
+    }
+    keys.push({ frame: f, value });
+  };
+  const initialAngle = sim.angles[0]?.angle ?? 90;
+  push(0, fmt(90 - initialAngle, 1));
+  let prevFrame = sim.angles[0]?.frame ?? 0;
+  let prevAngle = initialAngle;
+  for (let i = 1; i < sim.angles.length; i++) {
+    const a = sim.angles[i]!;
+    if (a.frame <= 0) continue;
+    if (a.frame - prevFrame > 1) {
+      push(a.frame - 1, fmt(90 - prevAngle, 1));
+    }
+    push(a.frame, fmt(90 - a.angle, 1));
+    prevFrame = a.frame;
+    prevAngle = a.angle;
+  }
+  const lastAngle = sim.angles[sim.angles.length - 1]?.angle ?? initialAngle;
+  if (prevFrame < total) push(total, fmt(90 - lastAngle, 1));
+  if (keys.length < 2 || keys.every((k) => k.value === keys[0]!.value))
+    return "";
+  const times = keys.map((k) =>
+    fmt(Math.max(0, Math.min(1, k.frame / Math.max(1, total))), 5),
+  );
+  if (Number(times[0]) !== 0 || Number(times[times.length - 1]) !== 1)
+    return "";
+  return `<animateTransform attributeName="transform" type="rotate" calcMode="linear" values="${keys
+    .map((k) => k.value)
+    .join(";")}" keyTimes="${times.join(
+    ";",
+  )}" dur="${fmt(duration, 2)}s" repeatCount="indefinite"/>`;
+};
+
+const cannonMarkup = (
+  sim: PuzzleSim,
+  total: number,
+  duration: number,
+  gridTop: number,
+) => {
+  const boardH = sim.initialColors[0]?.length ?? 0;
+  const cannonX = (sim.initialColors.length * PITCH) / 2;
+  const cannonY = gridTop + boardH * PITCH + 30;
+  const firstShot = sim.shots[0];
+  const loaded0 = firstShot ? firstShot.color : 0;
+  const next0 = firstShot ? firstShot.nextColor : 1;
+  const loadedStops = sim.shots.map((s) => ({
+    frame: s.spawnFrame,
+    value: colorOf(s.nextColor),
+  }));
+  const nextStops = sim.shots.map((s, i) => ({
+    frame: s.spawnFrame,
+    value: colorOf(sim.shots[i + 1]?.nextColor ?? s.nextColor),
+  }));
+  return `<g class="pbShT" transform="translate(${fmt(
+    cannonX,
+    1,
+  )},${fmt(cannonY, 1)})"><g>${barrelTrack(
+    sim,
+    total,
+    duration,
+  )}<line class="pbBarrel" x1="0" y1="0" x2="0" y2="-22"/></g><circle class="pbLoaded" r="10" fill="${colorOf(
+    loaded0,
+  )}" stroke="#ffffff" stroke-width="2">${stateAnim(
+    "fill",
+    colorOf(loaded0),
+    loadedStops,
+    total,
+    duration,
+  )}</circle><text class="pbNextLabel" x="28" y="-14" text-anchor="middle">NEXT</text><circle class="pbBubble" cx="28" cy="0" r="9" fill="${colorOf(
+    next0,
+  )}">${stateAnim(
+    "fill",
+    colorOf(next0),
+    nextStops,
+    total,
+    duration,
+  )}</circle></g>`;
+};
 
 const puzzleBobbleSvg = (
   context: RenderContext,
@@ -59,31 +256,20 @@ const puzzleBobbleSvg = (
 ) => {
   const sim = simulatePuzzleBobble(board);
   const total = sim.totalFrames;
-  const duration = timelineSeconds(options, total, 160);
+  const duration = timelineSeconds(options, total, PB_MS_PER_FRAME);
   const gridTop = GRID_TOP;
-  const width = board.w * PITCH;
-  const shooterY = gridTop + board.h * PITCH + 34;
-  const muzzleY = shooterY - 13;
-  const height = 250;
+  const height = gridTop + board.h * PITCH + 72;
   const css = [
-    // 贡献格在 DOM 中保留（计数用），泡泡场改画成一格一格的浅色圆槽。
     ".g{opacity:0}",
     ".pbSlot{fill:var(--g0)}",
-    ".pbBub{stroke:#0f172a;stroke-opacity:.16;stroke-width:1}",
-    ".pbHi{fill:#fff;opacity:.55}",
-    ".pbAim{stroke:var(--fg);stroke-width:1.2;stroke-dasharray:2 4;stroke-linecap:round;opacity:.55}",
+    ".pbBubble{stroke:#ffffff;stroke-opacity:.36;stroke-width:1}",
+    ".pbLoaded{stroke:#ffffff;stroke-width:2}",
+    ".pbBarrel{stroke:#cccccc;stroke-width:6;stroke-linecap:round;fill:none}",
     ".pbRing{fill:none;stroke-width:2}",
-    ".pbSpark{fill:#fff}",
-    ".pbPop{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;font-weight:700;fill:#f59e0b;stroke:var(--bg);stroke-width:.5;paint-order:stroke}",
-    '.pbNext{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:9px;font-weight:700;fill:var(--fg);opacity:.8;letter-spacing:.5px}',
+    '.pbNextLabel{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:8px;fill:var(--fg);opacity:.8}',
   ];
-  const defs = [
-    cannonSymbol("pb-cannon-0", 0),
-    cannonSymbol("pb-cannon-1", 1),
-  ].join("");
   const body: string[] = [];
 
-  // 圆槽底：每个贡献格一个浅色圆（颜色跟随主题的 0 档）。
   body.push(
     `<g class="pbSlots">${board.points
       .map(
@@ -96,196 +282,71 @@ const puzzleBobbleSvg = (
       .join("")}</g>`,
   );
 
-  const clearAt = new Map<string, number>();
-  for (const c of sim.cleared) clearAt.set(`${c.x}:${c.y}`, c.frame);
-
-  // 泡泡：四色 18px 圆泡泡叠在圆槽上，命中帧消失，带轻微浮动。
-  const bubbles = sim.bubbles.map((b) => {
-    const cx = fmt(cellCenterX(b.x), 1);
-    const cy = fmt(cellCenterY(b.y, gridTop), 1);
-    const color = BUBBLE_COLORS[bubbleColorAt(b.x, b.y)];
-    const clearFrame = clearAt.get(`${b.x}:${b.y}`);
-    const hide =
-      clearFrame === undefined
-        ? ""
-        : toggleAnim(
-            "opacity",
-            "1",
-            [{ frame: clearFrame, value: "0" }],
-            total,
-            duration,
-          );
-    const bobDur = fmt(1.8 + bubbleColorAt(b.y, b.x) * 0.22, 2);
-    const bobStart = fmt(((b.x * 7 + b.y * 3) % 11) * 0.19, 2);
-    const shineStartRaw = ((b.x * 13 + b.y * 7) % 17) * (duration / 17);
-    const shineStart = fmt(shineStartRaw, 2);
-    const shine = `<animate attributeName="opacity" values=".55;.2;.55" keyTimes="0;.5;1" dur="${fmt(
-      duration,
-    )}s"${shineStartRaw > 0 ? ` begin="-${shineStart}s"` : ""} repeatCount="indefinite"/>`;
-    return `<g transform="translate(${cx},${cy})"><g opacity="1">${hide}<g><animateTransform attributeName="transform" type="translate" values="0,0;0,-1;0,0" dur="${bobDur}s" begin="-${bobStart}s" repeatCount="indefinite"/>${bubbleAt(color, shine)}</g></g></g>`;
-  });
-  body.push(`<g class="pbBubbles">${bubbles.join("")}</g>`);
-
-  // 瞄准虚线与飞行泡泡：沿发射轨迹从炮口飞向目标格中心。
-  sim.shots.forEach((s) => {
-    const startX = cellCenterX(s.track[0].x);
-    const endX = cellCenterX(s.targetX);
-    const endY = cellCenterY(s.targetY, gridTop);
-    const color = BUBBLE_COLORS[bubbleColorAt(s.targetX, s.targetY)];
-    const flight = pixelTranslateAnim(
-      s.track.map((p, i) => ({
-        frame: p.frame,
-        x: i === 0 ? startX : cellCenterX(p.x),
-        y: i === 0 ? muzzleY : cellCenterY(p.y, gridTop),
-      })),
+  body.push(
+    `<g class="pbBubbles">${cellBubbleMarkup(
+      sim,
       total,
       duration,
-    );
-    body.push(
-      `<line class="pbAim" x1="${fmt(startX, 1)}" y1="${fmt(
-        muzzleY,
-        1,
-      )}" x2="${fmt(endX, 1)}" y2="${fmt(
-        endY,
-        1,
-      )}" opacity="0">${blinkVisible(s.spawnFrame, s.endFrame, total, duration)}</line>`,
-      `<g transform="translate(${fmt(startX, 1)},${fmt(
-        muzzleY,
-        1,
-      )})" opacity="0">${blinkVisible(
-        s.spawnFrame,
-        s.endFrame,
-        total,
-        duration,
-      )}${flight}${bubbleAt(color)}</g>`,
-    );
-  });
-
-  // 爆裂圆环：被消掉的泡泡在命中帧炸开一圈同色扩散环。
-  sim.cleared.forEach((c) => {
-    if (c.drop) return;
-    const color = BUBBLE_COLORS[bubbleColorAt(c.x, c.y)];
-    const start = Math.max(1, c.frame);
-    body.push(
-      `<g transform="translate(${fmt(cellCenterX(c.x), 1)},${fmt(
-        cellCenterY(c.y, gridTop),
-        1,
-      )})" opacity="0">${blinkVisible(
-        start,
-        c.frame + 0.35,
-        total,
-        duration,
-      )}<circle class="pbRing" r="4" stroke="${color}"><animate attributeName="r" values="5;13" dur=".5s" repeatCount="indefinite"/><animate attributeName="opacity" values=".95;0" dur=".5s" repeatCount="indefinite"/></circle><circle class="pbSpark" r="2.4"><animate attributeName="opacity" values="1;0" dur=".5s" repeatCount="indefinite"/></circle></g>`,
-    );
-  });
-
-  // 悬空掉落的泡泡：沿弧线落到画布下方。
-  sim.drops.forEach((d) => {
-    const color = BUBBLE_COLORS[bubbleColorAt(d.x, d.y)];
-    const start = Math.max(1, d.frame);
-    const dir = d.x % 2 === 0 ? 1 : -1;
-    body.push(
-      `<g transform="translate(${fmt(cellCenterX(d.x), 1)},${fmt(
-        cellCenterY(d.y, gridTop),
-        1,
-      )})" opacity="0">${blinkVisible(
-        start,
-        d.frame + 0.75,
-        total,
-        duration,
-      )}<g><animateTransform attributeName="transform" type="translate" values="0,0;${fmt(
-        dir * 2,
-        1,
-      )},28;${fmt(-dir * 3, 1)},72;${fmt(dir * 2, 1)},130;0,210" dur="2.7s" repeatCount="indefinite"/>${bubbleAt(color)}</g></g>`,
-    );
-  });
-
-  // 得分飘字。
-  sim.scoreEvents.forEach((e) => {
-    const start = Math.max(1, e.frame);
-    body.push(
-      `<text class="pbPop" x="${fmt(cellCenterX(e.x), 1)}" y="${fmt(
-        cellCenterY(e.y, gridTop) - 12,
-        1,
-      )}" text-anchor="middle" opacity="0">+${e.points}${blinkVisible(
-        start,
-        e.frame + 0.9,
-        total,
-        duration,
-      )}</text>`,
-    );
-  });
-
-  // 发射炮：沿目标列滑行，炮口装着当前泡泡（两帧指示灯）。
-  const shooter0 = sim.shooter[0];
-  const shooterCellY = (shooterY - gridTop - 10) / PITCH;
-  const shooterTrack = translateAnim(
-    sim.shooter.map((p) => ({ frame: p.frame, x: p.x, y: shooterCellY })),
-    total,
-    duration,
-    gridTop,
-  );
-  const loaded = sim.shots
-    .map((s, i) => {
-      const from = i === 0 ? 1 : sim.shots[i - 1].spawnFrame;
-      const to = s.spawnFrame;
-      if (to <= from) return "";
-      const color = BUBBLE_COLORS[bubbleColorAt(s.targetX, s.targetY)];
-      return `<g opacity="0">${blinkVisible(
-        from,
-        to,
-        total,
-        duration,
-      )}<g transform="translate(0,-13)">${bubbleAt(color)}</g></g>`;
-    })
-    .filter(Boolean)
-    .join("");
-  body.push(
-    `<g class="pbShT" transform="translate(${fmt(
-      cellCenterX(shooter0.x),
-      1,
-    )},${fmt(shooterY, 1)})">${shooterTrack}${spriteFrames(
-      ["pb-cannon-0", "pb-cannon-1"],
-      0.5,
-      36,
-    )}${loaded}</g>`,
+      gridTop,
+    )}</g>`,
   );
 
-  // NEXT 预览：固定在右下角，显示下一颗将要装填的泡泡颜色。
-  if (sim.shots.length >= 2) {
-    const nextX = width - 30;
-    const nextY = shooterY + 4;
-    const previews = sim.shots
-      .slice(1)
-      .map((s, idx) => {
-        const from = idx === 0 ? 0 : sim.shots[idx - 1].spawnFrame;
-        const to = sim.shots[idx].spawnFrame;
-        const color = BUBBLE_COLORS[bubbleColorAt(s.targetX, s.targetY)];
-        return `<g opacity="${from <= 0 ? "1" : "0"}">${blinkVisible(
-          from,
-          to,
-          total,
-          duration,
-        )}<circle class="pbSlot" r="10"/>${bubbleAt(color)}</g>`;
-      })
-      .join("");
-    const nextEnd = sim.shots[sim.shots.length - 2].spawnFrame;
+  if (sim.drops.length) {
     body.push(
-      `<g transform="translate(${fmt(nextX, 1)},${fmt(
-        nextY,
-        1,
-      )})">${previews}</g>`,
-      `<text class="pbNext" x="${fmt(nextX, 1)}" y="${fmt(
-        nextY - 15,
-        1,
-      )}" text-anchor="middle" opacity="1">NEXT${blinkVisible(
-        0,
-        nextEnd,
-        total,
-        duration,
-      )}</text>`,
+      `<g class="pbDrops">${sim.drops
+        .map((d) => dropMarkup(d, total, duration, height, gridTop))
+        .join("")}</g>`,
     );
   }
+
+  body.push(
+    `<g class="pbRings">${sim.pops
+      .map((p) => popRingMarkup(p, total, duration, gridTop))
+      .join("")}</g>`,
+  );
+
+  const shots = sim.shots
+    .map((shot) => {
+      const first = shot.track[0]!;
+      const last = shot.track[shot.track.length - 1]!;
+      const points: { frame: number; x: number; y: number }[] = [
+        { frame: 0, x: first.x, y: gridTop + first.y },
+        ...shot.track.map((p) => ({
+          frame: p.frame,
+          x: p.x,
+          y: gridTop + p.y,
+        })),
+      ];
+      if (shot.endFrame < total) {
+        points.push({
+          frame: total,
+          x: last.x,
+          y: gridTop + last.y,
+        });
+      }
+      const translate = pixelTranslateAnim(points, total, duration);
+      const initial = shot.spawnFrame <= 0 ? "1" : "0";
+      const opacity = stateAnim(
+        "opacity",
+        initial,
+        [
+          { frame: Math.max(1, shot.spawnFrame), value: "1" },
+          { frame: shot.endFrame, value: "0" },
+        ],
+        total,
+        duration,
+      );
+      return `<g opacity="${initial}" transform="translate(${fmt(
+        first.x,
+        1,
+      )},${fmt(gridTop + first.y, 1)})">${opacity}${translate}<circle class="pbBubble" r="9" fill="${colorOf(
+        shot.color,
+      )}"/></g>`;
+    })
+    .join("");
+  body.push(`<g class="pbShots">${shots}</g>`);
+
+  body.push(cannonMarkup(sim, total, duration, gridTop));
 
   return buildSmilSvg({
     context,
@@ -294,7 +355,7 @@ const puzzleBobbleSvg = (
     height,
     gridTop,
     css,
-    defs,
+    backdrop: "",
     body,
   });
 };

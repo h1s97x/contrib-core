@@ -19,7 +19,13 @@ import {
   simulatePacman,
 } from "../renderers/games/pacman/core";
 import { pacmanRenderer } from "../renderers/games/pacman/renderer";
-import { simulatePuzzleBobble } from "../renderers/games/puzzle-bobble/core";
+import {
+  PB_BURST_FRAMES,
+  PB_COLORS,
+  PB_MAX_FRAMES,
+  PB_POP_MIN,
+  simulatePuzzleBobble,
+} from "../renderers/games/puzzle-bobble/core";
 import { puzzleBobbleRenderer } from "../renderers/games/puzzle-bobble/renderer";
 import { simulateTetris } from "../renderers/games/tetris/core";
 import { tetrisRenderer } from "../renderers/games/tetris/renderer";
@@ -504,56 +510,94 @@ it("simulates puzzle-bobble with bubble clusters, pops and scoring", () => {
 
   const initialBubbles = board.points.filter((p) => p.level > 0).length;
   expect(sim.bubbles.length).toBe(initialBubbles);
-  expect(sim.bubbles.every((b) => b.level === board.levels[b.x][b.y])).toBe(
-    true,
-  );
-  expect(sim.shots.length).toBeGreaterThan(0);
-  expect(sim.cleared.length).toBe(sim.clearedCount);
-  expect(sim.clearedCount).toBeGreaterThan(0);
-
-  const clearedKeys = new Set<string>();
-  for (const c of sim.cleared) {
-    const k = `${c.x}:${c.y}`;
-    expect(clearedKeys.has(k)).toBe(false);
-    clearedKeys.add(k);
-    expect(c.level).toBe(board.levels[c.x][c.y]);
-    expect(c.frame).toBeGreaterThan(0);
-    expect(c.frame).toBeLessThan(sim.totalFrames);
+  expect(sim.initialColors.length).toBe(board.w);
+  expect(sim.initialColors.every((col) => col.length === board.h)).toBe(true);
+  for (const b of sim.bubbles) {
+    expect(b.color).toBeGreaterThanOrEqual(0);
+    expect(b.color).toBeLessThan(PB_COLORS.length);
+    expect(sim.initialColors[b.x][b.y]).toBe(b.color);
   }
+  expect(sim.shots.length).toBeGreaterThan(0);
+  expect(sim.clearedCount).toBe(sim.poppedCount);
+  expect(sim.clearedCount).toBeGreaterThan(0);
+  expect(sim.droppedCount).toBe(0);
+  expect(sim.drops.length).toBe(0);
 
+  let poppedShots = 0;
   for (const s of sim.shots) {
-    expect(s.clusterSize).toBeGreaterThanOrEqual(2);
-    expect(s.cleared.length).toBe(s.clusterSize + s.dropped);
-    expect(s.cleared.filter((c) => c.drop).length).toBe(s.dropped);
-    expect(
-      s.cleared.some((c) => c.x === s.targetX && c.y === s.targetY && !c.drop),
-    ).toBe(true);
-    expect(s.color).toBe(board.levels[s.targetX][s.targetY]);
+    expect(s.color).toBeGreaterThanOrEqual(0);
+    expect(s.color).toBeLessThan(PB_COLORS.length);
+    expect(s.nextColor).toBeGreaterThanOrEqual(0);
+    expect(s.nextColor).toBeLessThan(PB_COLORS.length);
+    expect(s.angle).toBeGreaterThanOrEqual(10);
+    expect(s.angle).toBeLessThanOrEqual(170);
     expect(s.spawnFrame).toBeGreaterThan(0);
     expect(s.endFrame).toBeGreaterThan(s.spawnFrame);
+    expect(s.endFrame).toBeLessThan(sim.totalFrames);
+    expect(s.track.length).toBeGreaterThan(1);
     expect(s.track[0].frame).toBe(s.spawnFrame);
     expect(s.track[s.track.length - 1].frame).toBe(s.endFrame);
     for (let i = 1; i < s.track.length; i++) {
       expect(s.track[i].frame).toBe(s.track[i - 1].frame + 1);
-      expect(s.track[i].y).toBeLessThanOrEqual(s.track[i - 1].y);
     }
-    expect(s.track[s.track.length - 1].y).toBeCloseTo(s.targetY, 6);
-    expect(s.track[s.track.length - 1].x).toBeCloseTo(s.targetX, 6);
+    expect(s.track[s.track.length - 1].x).toBeCloseTo(s.landX * 22 + 10, 6);
+    expect(s.track[s.track.length - 1].y).toBeCloseTo(s.landY * 22 + 10, 6);
+    if (s.clusterSize > 0) {
+      poppedShots++;
+      expect(s.clusterSize).toBeGreaterThanOrEqual(PB_POP_MIN);
+      expect(s.cleared.length).toBe(s.clusterSize);
+      expect(s.dropped).toBe(0);
+      expect(
+        s.cleared.some((c) => c.x === s.landX && c.y === s.landY && !c.drop),
+      ).toBe(true);
+    } else {
+      expect(s.cleared.length).toBe(0);
+    }
   }
+  expect(poppedShots).toBeGreaterThan(0);
+  expect(poppedShots).toBeLessThan(sim.shots.length);
+  expect(sim.poppedCount).toBe(
+    sim.shots.reduce((sum, s) => sum + s.clusterSize, 0),
+  );
+  expect(sim.pops.length).toBe(sim.poppedCount);
+  expect(sim.pops.every((p) => p.frame > 0 && p.frame < sim.totalFrames)).toBe(
+    true,
+  );
+  expect(
+    sim.cellEvents.every((e) => e.frame > 0 && e.frame < sim.totalFrames),
+  ).toBe(true);
+  const clearedEvents = sim.cellEvents.filter((e) => e.color < 0).length;
+  const addedEvents = sim.cellEvents.filter((e) => e.color >= 0).length;
+  expect(clearedEvents).toBe(sim.poppedCount - poppedShots);
+  expect(addedEvents).toBe(sim.shots.length - poppedShots);
 
   const frames = sim.shots.map((s) => s.endFrame);
   expect([...frames].sort((a, b) => a - b)).toEqual(frames);
   expect(new Set(frames).size).toBe(frames.length);
-  expect(sim.scoreEvents.length).toBe(sim.shots.length);
+  for (let i = 1; i < sim.shots.length; i++) {
+    expect(sim.shots[i].spawnFrame).toBeGreaterThanOrEqual(
+      sim.shots[i - 1].endFrame,
+    );
+    expect(sim.shots[i].color).toBe(sim.shots[i - 1].nextColor);
+  }
+  expect(sim.scoreEvents.length).toBe(poppedShots);
+  expect(sim.scoreEvents.map((e) => e.frame)).toEqual(
+    sim.shots.filter((s) => s.clusterSize > 0).map((s) => s.endFrame),
+  );
   expect(sim.score).toBe(sim.scoreEvents.reduce((sum, e) => sum + e.points, 0));
-  expect(sim.score).toBe(sim.cleared.reduce((sum, c) => sum + 10 * c.level, 0));
+  expect(sim.score).toBe(
+    sim.shots.reduce((sum, s) => sum + s.clusterSize * 10, 0),
+  );
   expect(sim.scoreEvents[sim.scoreEvents.length - 1].score).toBe(sim.score);
-  expect(sim.drops.length).toBe(sim.cleared.filter((c) => c.drop).length);
-  expect(sim.drops.every((d) => d.frame < sim.totalFrames)).toBe(true);
-  expect(sim.shooter[0].frame).toBe(0);
-  expect(sim.shooter[sim.shooter.length - 1].frame).toBe(sim.totalFrames - 10);
-  expect(sim.shooter.every((p) => p.x >= 0 && p.x <= board.w - 1)).toBe(true);
-  expect(sim.totalFrames).toBeLessThanOrEqual(150);
+  expect(sim.angles[0]).toEqual({ frame: 0, angle: 90 });
+  for (let i = 1; i < sim.angles.length; i++) {
+    expect(sim.angles[i].frame).toBeGreaterThan(sim.angles[i - 1].frame);
+    expect(sim.angles[i].angle).toBeGreaterThanOrEqual(10);
+    expect(sim.angles[i].angle).toBeLessThanOrEqual(170);
+  }
+  expect(PB_BURST_FRAMES).toBeGreaterThan(0);
+  expect(sim.totalFrames).toBeLessThanOrEqual(PB_MAX_FRAMES);
+  expect(sim.totalFrames).toBeGreaterThan(2000);
 });
 
 it("simulates bomberman with bombs, cross blasts, chain reactions and scoring", () => {
