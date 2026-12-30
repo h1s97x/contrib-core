@@ -1,8 +1,25 @@
-import type { DrawOptions } from "../render/index";
 import type { Cell } from "../sources";
-import type { Grid, Snake } from "../types";
+import type { Color, Grid, Snake } from "../types";
 
 export type AnimationOptions = { stepDurationMs: number };
+
+export type DrawOptions = {
+  colorDots: Record<Color, string>;
+  colorEmpty: string;
+  colorDotBorder: string;
+  colorSnake: string;
+  /** 由 palette 带入，snake 皮肤不读取，mosaic 用作画布底色 */
+  colorBackground?: string;
+  sizeCell: number;
+  sizeDot: number;
+  sizeDotBorderRadius: number;
+  dark?: {
+    colorDots: Record<Color, string>;
+    colorEmpty: string;
+    colorDotBorder?: string;
+    colorSnake?: string;
+  };
+};
 
 /**
  * 一次生成的共享上下文：所有 outputs 复用同一份贡献数据。

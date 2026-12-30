@@ -46,7 +46,6 @@ it("registers every game as a renderer", () => {
 
 const smilGames = new Set([
   "pacman",
-  "snake",
   "breakout",
   "tetris",
   "galaga",
@@ -57,7 +56,6 @@ const smilGames = new Set([
 
 for (const name of [
   "pacman",
-  "snake",
   "breakout",
   "tetris",
   "galaga",
@@ -87,6 +85,34 @@ for (const name of [
     }
     expect(svg.length).toBeLessThan(1_800_000);
   });
+
+it("renders snake with the original contrib-snake renderer", () => {
+  const out = parseEntry("out.svg?game=snake")!;
+  const base = createRenderContext(grid, cells);
+  let solverCalls = 0;
+  const context = {
+    ...base,
+    getSnakeChain: () => {
+      solverCalls++;
+      return base.getSnakeChain!();
+    },
+  };
+  const svg = renderers.snake.createSvg(context, {
+    drawOptions: out.drawOptions,
+    animationOptions: out.animationOptions,
+    paletteName: out.paletteName,
+  });
+  expect(solverCalls).toBe(1);
+  expect(svg).toContain(
+    "Generated with https://github.com/h1s97x/contrib-core",
+  );
+  expect(svg).not.toContain("snake arcade");
+  expect((svg.match(/class="c"/g) ?? []).length).toBeGreaterThan(0);
+  expect(svg).toContain('class="s s0"');
+  expect(svg).toContain(":root");
+  expect(svg).toContain("@keyframes");
+  expect(svg).toContain(`width="${(grid.width + 2) * 16}"`);
+});
 
 it("gives each game a distinct animation", () => {
   const svgs = gameNames.map(render);

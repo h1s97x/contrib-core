@@ -1,7 +1,6 @@
 import { palettes } from "./palettes";
-import type { DrawOptions } from "./render/index";
+import type { AnimationOptions, DrawOptions } from "./renderers/types";
 import { renderers, resolveRenderer, type RendererName } from "./renderers";
-import type { AnimationOptions } from "./renderers/types";
 
 export type { AnimationOptions } from "./renderers/types";
 

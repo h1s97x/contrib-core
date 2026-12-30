@@ -1,9 +1,8 @@
 import { basePalettes } from "../palettes";
-import type { DrawOptions } from "../render/index";
 import { minifyCss } from "../render/css-utils";
 import { h } from "../render/xml-utils";
 import { getColor } from "../types";
-import type { Renderer } from "./types";
+import type { DrawOptions, Renderer } from "./types";
 
 type Palette = (typeof basePalettes)[keyof typeof basePalettes];
 type Theme = { bg: string; border: string; dots: string[] };

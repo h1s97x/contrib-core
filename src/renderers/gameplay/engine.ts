@@ -1,11 +1,10 @@
 import { basePalettes } from "../../palettes";
-import type { DrawOptions } from "../../render";
 import { createAnimation, minifyCss } from "../../render/css-utils";
 import { h } from "../../render/xml-utils";
 import type { Cell } from "../../sources";
 import { getColor } from "../../types";
 import type { Grid } from "../../types";
-import type { RenderContext, RenderOptions } from "../types";
+import type { DrawOptions, RenderContext, RenderOptions } from "../types";
 
 /**
  * 共享的街机帧动画引擎。玩法只描述「哪一帧、哪一格、发生什么」，

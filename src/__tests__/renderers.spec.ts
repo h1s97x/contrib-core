@@ -3,7 +3,7 @@ import { gameNames } from "../games";
 import { generateAnimation } from "../generate";
 import { parseEntry, parseOutputsOption } from "../outputsOptions";
 import { palettes } from "../palettes";
-import type { DrawOptions } from "../render";
+import type { DrawOptions } from "../renderers/types";
 import {
   createRenderContext,
   rendererNames,
@@ -78,16 +78,14 @@ it("honours a global renderer default", () => {
   expect(out?.paletteName).toBe("mosaic");
 });
 
-it("renders snake through the dedicated arcade renderer without the legacy solver", () => {
+it("renders snake through the original contrib-snake solver and format", () => {
   const base = createRenderContext(grid, cells);
   let solverCalls = 0;
   const context = {
     ...base,
     getSnakeChain: () => {
       solverCalls++;
-      throw new Error(
-        "the arcade snake renderer must not call the legacy solver",
-      );
+      return base.getSnakeChain!();
     },
   };
   const svg = renderers.snake.createSvg(
@@ -95,9 +93,14 @@ it("renders snake through the dedicated arcade renderer without the legacy solve
     renderOptions("default", snakeDrawOptions),
   );
   expect(svg).toContain("<svg");
-  expect(svg).toContain("snake arcade");
-  expect((svg.match(/class="g l\d/g) ?? []).length).toBe(cells.length);
-  expect(solverCalls).toBe(0);
+  expect(svg).toContain(
+    "Generated with https://github.com/h1s97x/contrib-core",
+  );
+  expect(svg).not.toContain("snake arcade");
+  expect((svg.match(/class="c"/g) ?? []).length).toBeGreaterThan(0);
+  expect(svg).toContain('class="s s0"');
+  expect(svg).toContain("@keyframes");
+  expect(solverCalls).toBe(1);
   expect(base.getSnakeChain!()).toBe(base.getSnakeChain!());
 });
 

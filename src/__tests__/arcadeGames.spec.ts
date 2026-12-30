@@ -11,7 +11,6 @@ import { minesweeperRenderer } from "../renderers/games/minesweeper/renderer";
 import { simulatePacman } from "../renderers/games/pacman/core";
 import { simulatePuzzleBobble } from "../renderers/games/puzzle-bobble/core";
 import { puzzleBobbleRenderer } from "../renderers/games/puzzle-bobble/renderer";
-import { simulateSnake } from "../renderers/games/snake/core";
 import { simulateTetris } from "../renderers/games/tetris/core";
 import { tetrisRenderer } from "../renderers/games/tetris/renderer";
 import { parseEntry } from "../outputsOptions";
@@ -34,38 +33,6 @@ const demoBoard = () => {
     }
   return boardOf(cellsToGrid(cells), cells);
 };
-
-it("simulates snake deterministically with growth only on top-level food", () => {
-  const board = demoBoard();
-  const sim = simulateSnake(board);
-  expect(JSON.stringify(simulateSnake(board))).toBe(JSON.stringify(sim));
-
-  const topLevel = Math.max(...board.points.map((p) => p.level));
-  const initialFood = board.points.filter((p) => p.level > 0).length;
-  expect(sim.meals).toBe(sim.eaten.length);
-  expect(sim.foodLeft).toBe(initialFood - sim.meals);
-  expect(sim.eaten.some((e) => e.grew)).toBe(true);
-  expect(
-    sim.eaten.filter((e) => e.grew).every((e) => e.level === topLevel),
-  ).toBe(true);
-  const grew = sim.eaten.filter((e) => e.grew).length;
-  expect(sim.length).toBe(Math.min(12, 4 + grew));
-
-  const frames = sim.eaten.map((e) => e.frame);
-  expect([...frames].sort((a, b) => a - b)).toEqual(frames);
-  expect(new Set(frames).size).toBe(frames.length);
-
-  const lastScore = sim.scoreEvents[sim.scoreEvents.length - 1].score;
-  for (const e of sim.eaten) expect(e.frame).toBeLessThan(sim.totalFrames);
-  expect(lastScore).toBe(sim.eaten.reduce((n, e) => n + 10 * e.level, 0));
-
-  expect(sim.segmentTracks[0].length).toBeGreaterThan(1);
-  for (const w of sim.digestWindows) {
-    expect(w.start).toBeGreaterThanOrEqual(0);
-    expect(w.end).toBeLessThanOrEqual(sim.totalFrames);
-  }
-  expect(sim.totalFrames).toBeLessThanOrEqual(110);
-});
 
 it("simulates pacman with pellets, power windows and ghost deaths", () => {
   const board = demoBoard();

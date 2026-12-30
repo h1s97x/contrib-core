@@ -1,11 +1,10 @@
 import { basePalettes } from "../../palettes";
-import type { DrawOptions } from "../../render";
 import { minifyCss } from "../../render/css-utils";
 import { h } from "../../render/xml-utils";
 import type { Cell } from "../../sources";
 import { getColor } from "../../types";
 import type { Grid } from "../../types";
-import type { RenderContext, RenderOptions } from "../types";
+import type { DrawOptions, RenderContext, RenderOptions } from "../types";
 
 /**
  * 街机玩法共用的是底层画布约定（53×7 网格、调色板、明暗主题、XML/CSS 压缩），

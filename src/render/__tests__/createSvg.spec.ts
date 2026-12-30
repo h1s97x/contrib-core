@@ -1,7 +1,8 @@
 import { it, expect } from "bun:test";
 import * as fs from "fs";
 import * as path from "path";
-import { createSvg, DrawOptions } from "..";
+import { createSnakeSvg } from "../../renderers/games/snake/renderer";
+import type { DrawOptions } from "../../renderers/types";
 import * as grids from "../../solver/__fixtures__/grid";
 import { snake3 as snake } from "../../snake";
 import { getBestRoute } from "../../solver/getBestRoute";
@@ -32,7 +33,7 @@ for (const [key, grid] of Object.entries(grids))
   it(`should generate ${key} svg`, async () => {
     const chain = [snake, ...getBestRoute(grid, snake)!];
 
-    const svg = await createSvg(
+    const svg = createSnakeSvg(
       grid,
       null,
       chain,
@@ -42,5 +43,9 @@ for (const [key, grid] of Object.entries(grids))
 
     expect(svg).toBeDefined();
 
-    fs.writeFileSync(path.resolve(dir, key + ".svg"), svg);
+    const output = path.resolve(dir, key + ".svg");
+    const expected = fs.readFileSync(output, "utf8").replace(/\r\n/g, "\n");
+    expect(svg).toBe(expected);
+
+    fs.writeFileSync(output, svg);
   });

@@ -1,12 +1,11 @@
 import { cellsToGrid } from "./cellsToGrid";
-import type { DrawOptions } from "./render/index";
+import type { AnimationOptions, DrawOptions } from "./renderers/types";
 import {
   createRenderContext,
   renderers,
   resolveRenderer,
   type RendererName,
 } from "./renderers";
-import type { AnimationOptions } from "./renderers/types";
 import { getContribution, type Source } from "./sources";
 
 export { basePalettes, palettes } from "./palettes";
