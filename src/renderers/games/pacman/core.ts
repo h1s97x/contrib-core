@@ -9,13 +9,146 @@ export const DIRS: { dx: number; dy: number; angle: number }[] = [
   { dx: 0, dy: -1, angle: -90 },
 ];
 
-export type PacPoint = { frame: number; x: number; y: number; angle: number };
+export const PACMAN_WIDTH = 53;
+export const PACMAN_HEIGHT = 7;
+export const POWER_FRAMES = 15;
+export const SCATTER_FRAMES = 35;
+export const CHASE_FRAMES = 100;
+export const DEATH_FRAMES = 10;
+export const PACMAN_HOME = { x: 26, y: 3 } as const;
+export const PACMAN_START = { x: 0, y: 1 } as const;
+export const PACMAN_BONUS_CELL = 52;
+export const GHOST_EXIT = { x: 26, y: 1 } as const;
+export const PACMAN_MAX_FRAMES = 2400;
+
+/** 墙段：[边界序号, 起点, 跨度]（单位：格）。 */
+export const PACMAN_H_WALLS: readonly (readonly [number, number, number])[] = [
+  [1, 8, 4],
+  [1, 21, 3],
+  [1, 29, 3],
+  [1, 41, 4],
+  [2, 0, 2],
+  [2, 6, 4],
+  [2, 13, 6],
+  [2, 25, 1],
+  [2, 27, 1],
+  [2, 34, 6],
+  [2, 43, 4],
+  [2, 51, 2],
+  [3, 2, 2],
+  [3, 18, 1],
+  [3, 34, 1],
+  [3, 49, 2],
+  [4, 8, 4],
+  [4, 19, 2],
+  [4, 25, 3],
+  [4, 32, 2],
+  [4, 41, 4],
+  [5, 0, 2],
+  [5, 4, 1],
+  [5, 13, 6],
+  [5, 20, 2],
+  [5, 31, 2],
+  [5, 34, 6],
+  [5, 48, 1],
+  [5, 51, 2],
+  [6, 1, 2],
+  [6, 5, 2],
+  [6, 46, 2],
+  [6, 50, 2],
+];
+
+export const PACMAN_V_WALLS: readonly (readonly [number, number, number])[] = [
+  [3, 4, 1],
+  [4, 1, 4],
+  [6, 2, 3],
+  [8, 4, 2],
+  [12, 1, 1],
+  [12, 3, 1],
+  [16, 2, 1],
+  [16, 4, 1],
+  [19, 3, 1],
+  [20, 5, 1],
+  [21, 1, 3],
+  [22, 5, 1],
+  [25, 2, 2],
+  [28, 2, 2],
+  [31, 5, 1],
+  [32, 1, 3],
+  [33, 5, 1],
+  [34, 3, 1],
+  [37, 2, 1],
+  [37, 4, 1],
+  [41, 1, 1],
+  [41, 3, 1],
+  [45, 4, 2],
+  [47, 2, 3],
+  [49, 1, 4],
+  [50, 4, 1],
+];
+
+export type PacmanWall = {
+  id: string;
+  kind: "h" | "v";
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+/**
+ * 把 59 段墙换算成 2px 缝里的矩形；坐标为相对网格左上角（格距 22px）。
+ * 横墙 wh-{起点列}-{边界行}，竖墙 wv-{边界列}-{起始行}。
+ */
+export const pacmanWallsAt = (gridTop: number): PacmanWall[] => {
+  const walls: PacmanWall[] = [];
+  for (const [boundary, start, len] of PACMAN_H_WALLS) {
+    walls.push({
+      id: `wh-${start}-${boundary}`,
+      kind: "h",
+      x: start * 22 - 2,
+      y: gridTop + boundary * 22 - 2,
+      width: len * 22,
+      height: 2,
+    });
+  }
+  for (const [boundary, start, len] of PACMAN_V_WALLS) {
+    walls.push({
+      id: `wv-${boundary}-${start}`,
+      kind: "v",
+      x: boundary * 22 - 2,
+      y: gridTop + start * 22 - 2,
+      width: 2,
+      height: len * 22,
+    });
+  }
+  return walls;
+};
+
+export type PacFill = "normal" | "hurt" | "dead";
+export type PacPoint = {
+  frame: number;
+  x: number;
+  y: number;
+  dir: Dir;
+  angle: number;
+  fill: PacFill;
+};
+
+export type GhostMode = "house" | "normal" | "scared" | "eyes";
+
+export type GhostPoint = {
+  frame: number;
+  x: number;
+  y: number;
+  dir: Dir;
+  mode: GhostMode;
+};
 
 export type GhostTrack = {
   color: string;
   name: string;
-  points: { frame: number; x: number; y: number }[];
-  dead: { start: number; end: number }[];
+  points: GhostPoint[];
 };
 
 export type EatenCell = {
@@ -40,362 +173,703 @@ export type PacmanSim = {
   ghosts: GhostTrack[];
   eaten: EatenCell[];
   powerWindows: { start: number; end: number }[];
+  hurtWindows: { start: number; end: number }[];
+  deaths: { start: number; end: number }[];
   scoreEvents: ScoreEvent[];
   hits: number;
+  ghostEaten: number;
+  pelletCount: number;
   pelletsLeft: number;
-};
-
-type Cell = { x: number; y: number };
-type GhostState = {
-  x: number;
-  y: number;
-  dir: Dir;
-  dead: boolean;
-  deadUntil: number;
-  spawn: Cell;
-  track: GhostTrack;
+  maze: {
+    wallCount: number;
+    connected: boolean;
+    deadEnds: number;
+  };
 };
 
 const GHOSTS = [
   { name: "Blinky", color: "#ff4d4d" },
-  { name: "Pinky", color: "#ff8ad8" },
   { name: "Inky", color: "#44d7f0" },
+  { name: "Pinky", color: "#ff8ad8" },
   { name: "Clyde", color: "#ffb347" },
+] as const;
+
+const GHOST_STARTS: readonly { x: number; y: number; delay: number }[] = [
+  { x: 26, y: 1, delay: 0 },
+  { x: 25, y: 3, delay: 9 },
+  { x: 26, y: 3, delay: 19 },
+  { x: 27, y: 3, delay: 29 },
 ];
 
-const END_HOLD = 10;
-const MAX_FRAMES = 150;
-const POWER_FRAMES = 20;
+const SCATTER_CORNERS: readonly { x: number; y: number }[] = [
+  { x: 52, y: 0 },
+  { x: 52, y: 6 },
+  { x: 0, y: 0 },
+  { x: 0, y: 6 },
+];
 
-const manhattan = (a: Cell, b: Cell) =>
-  Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-const keyOf = (x: number, y: number) => `${x}:${y}`;
+const OPPOSITE: readonly Dir[] = [2, 3, 0, 1];
+const DIR_PRIORITY: readonly Dir[] = [3, 2, 1, 0];
+const CELL_COUNT = PACMAN_WIDTH * PACMAN_HEIGHT;
+const indexOf = (x: number, y: number) => y * PACMAN_WIDTH + x;
+const xOf = (i: number) => i % PACMAN_WIDTH;
+const yOf = (i: number) => Math.floor(i / PACMAN_WIDTH);
+const edgeKey = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
 
-const freeNeighbors = (board: Board, x: number, y: number): Cell[] => {
-  const out: Cell[] = [];
-  for (const [dx, dy] of [
-    [0, -1],
-    [-1, 0],
-    [0, 1],
-    [1, 0],
-  ]) {
-    const nx = x + dx;
-    const ny = y + dy;
-    if (nx >= 0 && nx < board.w && ny >= 0 && ny < board.h)
-      out.push({ x: nx, y: ny });
+const BLOCKED = (() => {
+  const set = new Set<string>();
+  for (const [boundary, start, len] of PACMAN_H_WALLS) {
+    for (let x = start; x < start + len; x++)
+      set.add(edgeKey(indexOf(x, boundary - 1), indexOf(x, boundary)));
   }
-  return out;
-};
+  for (const [boundary, start, len] of PACMAN_V_WALLS) {
+    for (let y = start; y < start + len; y++)
+      set.add(edgeKey(indexOf(boundary - 1, y), indexOf(boundary, y)));
+  }
+  return set;
+})();
 
-const dirTo = (from: Cell, to: Cell): Dir => {
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
+/** 4 邻接表：顺序固定为右、下、左、上，供移动与 BFS 复用。 */
+const ADJ: number[][] = Array.from({ length: CELL_COUNT }, () => []);
+for (let y = 0; y < PACMAN_HEIGHT; y++) {
+  for (let x = 0; x < PACMAN_WIDTH; x++) {
+    const from = indexOf(x, y);
+    for (const d of DIRS) {
+      const nx = x + d.dx;
+      const ny = y + d.dy;
+      if (nx < 0 || nx >= PACMAN_WIDTH || ny < 0 || ny >= PACMAN_HEIGHT)
+        continue;
+      const to = indexOf(nx, ny);
+      if (BLOCKED.has(edgeKey(from, to))) continue;
+      ADJ[from].push(to);
+    }
+  }
+}
+
+export const pacmanNeighbors = (x: number, y: number) =>
+  ADJ[indexOf(x, y)].map((i) => ({ x: xOf(i), y: yOf(i) }));
+
+export const dirBetween = (
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+): Dir => {
+  const dx = toX - fromX;
+  const dy = toY - fromY;
   if (dx === 1) return 0;
   if (dy === 1) return 1;
   if (dx === -1) return 2;
   return 3;
 };
 
-const findSpawn = (board: Board, pellets: Set<string>): Cell => {
-  let best: Cell = {
-    x: Math.floor(board.w / 2),
-    y: Math.floor(board.h / 2),
-  };
-  let bestScore = Number.POSITIVE_INFINITY;
-  for (let y = 0; y < board.h; y++) {
-    for (let x = 0; x < board.w; x++) {
-      const score =
-        Math.abs(x - board.w / 2) +
-        Math.abs(y - board.h / 2) * 1.5 +
-        (pellets.has(keyOf(x, y)) ? 30 : 0);
-      if (score < bestScore) {
-        best = { x, y };
-        bestScore = score;
-      }
+const mazeStats = () => {
+  let removed = 0;
+  for (let y = 0; y < PACMAN_HEIGHT; y++)
+    for (let x = 0; x < PACMAN_WIDTH; x++) {
+      if (
+        x + 1 < PACMAN_WIDTH &&
+        BLOCKED.has(edgeKey(indexOf(x, y), indexOf(x + 1, y)))
+      )
+        removed++;
+      if (
+        y + 1 < PACMAN_HEIGHT &&
+        BLOCKED.has(edgeKey(indexOf(x, y), indexOf(x, y + 1)))
+      )
+        removed++;
+    }
+  const seen = new Uint8Array(CELL_COUNT);
+  const queue = new Int16Array(CELL_COUNT);
+  let head = 0;
+  let tail = 0;
+  queue[tail++] = 0;
+  seen[0] = 1;
+  while (head < tail) {
+    const cur = queue[head++]!;
+    for (const to of ADJ[cur]!) {
+      if (seen[to]) continue;
+      seen[to] = 1;
+      queue[tail++] = to;
     }
   }
-  return best;
+  let connectedNodes = 0;
+  let deadEnds = 0;
+  for (let i = 0; i < CELL_COUNT; i++) {
+    if (seen[i]) connectedNodes++;
+    if (ADJ[i]!.length <= 1) deadEnds++;
+  }
+  return {
+    connected: connectedNodes === CELL_COUNT,
+    deadEnds,
+    removed,
+    wallCount: PACMAN_H_WALLS.length + PACMAN_V_WALLS.length,
+  };
 };
 
+const MAZE = mazeStats();
+
+/** 固定种子，受惊乱走与关键随机选择可复现。 */
+const seededRandom = (seed: number): (() => number) => {
+  let state = seed >>> 0 || 1;
+  return () => {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    return (state >>> 0) / 4_294_967_296;
+  };
+};
+
+const bfsFrom = (sources: number | number[]): Int16Array => {
+  const dist = new Int16Array(CELL_COUNT);
+  dist.fill(-1);
+  const queue = new Int16Array(CELL_COUNT);
+  let head = 0;
+  let tail = 0;
+  const list = Array.isArray(sources) ? sources : [sources];
+  for (const s of list) {
+    if (s < 0 || s >= CELL_COUNT || dist[s]! >= 0) continue;
+    dist[s] = 0;
+    queue[tail++] = s;
+  }
+  while (head < tail) {
+    const cur = queue[head++]!;
+    const nd = dist[cur]! + 1;
+    for (const to of ADJ[cur]!) {
+      if (dist[to]! >= 0) continue;
+      dist[to] = nd;
+      queue[tail++] = to;
+    }
+  }
+  return dist;
+};
+
+const phaseOf = (frame: number) =>
+  frame % (SCATTER_FRAMES + CHASE_FRAMES) < SCATTER_FRAMES
+    ? "scatter"
+    : "chase";
+
+type GhostState = {
+  name: string;
+  color: string;
+  x: number;
+  y: number;
+  dir: Dir;
+  mode: GhostMode;
+  releaseFrame: number;
+  lastScaredMove: number;
+  pendingReverse: boolean;
+  points: GhostPoint[];
+};
+
+const clamp = (n: number, max: number) => Math.max(0, Math.min(max, n));
+
+/**
+ * 模拟一局吃豆人：
+ * - 固定 59 段真墙碰撞；BFS 找最近豆子并吃完全部活跃格；
+ * - 四鬼散开 7s / 追逐 20s 交替并反向，屋内冻结按顺序释放；
+ * - 第四档格（level≥4）即大力丸：受惊 15 帧半速，被吃后眼睛 BFS 回 (26,3)；
+ * - 吃豆人被抓死亡 10 帧并重置，期间灰屏；吃大力丸 15 帧红屏。
+ */
 export const simulatePacman = (board: Board): PacmanSim => {
-  const pelletSet = new Set<string>();
-  const powerCandidates: string[] = [];
-  for (const p of board.points) {
-    if (p.level > 0) {
-      pelletSet.add(keyOf(p.x, p.y));
-      if (p.level >= 4) powerCandidates.push(keyOf(p.x, p.y));
+  const width = Math.min(board.w, PACMAN_WIDTH);
+  const height = Math.min(board.h, PACMAN_HEIGHT);
+  const pellets = new Uint8Array(CELL_COUNT);
+  const powerCells = new Uint8Array(CELL_COUNT);
+  const activeIndices: number[] = [];
+  for (let x = 0; x < width; x++) {
+    for (let y = 0; y < height; y++) {
+      const level = board.levels[x]?.[y] ?? 0;
+      if (level <= 0) continue;
+      const idx = indexOf(x, y);
+      pellets[idx] = 1;
+      if (level >= 4) powerCells[idx] = 1;
+      activeIndices.push(idx);
     }
   }
-  // 经典吃豆人每关只有少量能量豆；贡献图满档格较多时均匀抽样，
-  // 避免能量期连成一片导致幽灵全程变蓝。
-  const powerSet = new Set<string>();
-  const maxPower = 4;
-  if (powerCandidates.length <= maxPower) {
-    for (const k of powerCandidates) powerSet.add(k);
-  } else {
-    for (let i = 0; i < maxPower; i++) {
-      const idx = Math.round(
-        (i * (powerCandidates.length - 1)) / (maxPower - 1),
-      );
-      powerSet.add(powerCandidates[idx]);
-    }
-  }
-  const pelletsRemaining = new Set(pelletSet);
+  let remaining = activeIndices.length;
+  const totalPellets = remaining;
+  const rng = seededRandom(0x5041434d);
 
-  const spawn = findSpawn(board, pelletsRemaining);
-  const corners: Cell[] = [
-    { x: 0, y: 0 },
-    { x: board.w - 1, y: 0 },
-    { x: 0, y: board.h - 1 },
-    { x: board.w - 1, y: board.h - 1 },
-  ];
+  const pelletList = () => {
+    const list: number[] = [];
+    for (let i = 0; i < CELL_COUNT; i++) if (pellets[i]) list.push(i);
+    return list;
+  };
+  let pelletDist = bfsFrom(pelletList());
 
-  const pac = { ...spawn };
-  let pacDir: Dir = 0;
-  let pacAngle = 0;
   const eaten: EatenCell[] = [];
   const scoreEvents: ScoreEvent[] = [];
   const powerWindows: { start: number; end: number }[] = [];
-  const pacTrack: PacPoint[] = [{ frame: 0, x: pac.x, y: pac.y, angle: 0 }];
+  const hurtWindows: { start: number; end: number }[] = [];
+  const deaths: { start: number; end: number }[] = [];
 
-  const ghostStates: GhostState[] = GHOSTS.map((g, i) => ({
-    x: corners[i].x,
-    y: corners[i].y,
-    dir: corners[i].y === 0 ? 1 : 3,
-    dead: false,
-    deadUntil: 0,
-    spawn: corners[i],
-    track: {
+  const pac: PacPoint = {
+    frame: 0,
+    x: PACMAN_START.x,
+    y: PACMAN_START.y,
+    dir: 3,
+    angle: DIRS[3]!.angle,
+    fill: "normal",
+  };
+  const pacTrack: PacPoint[] = [{ ...pac }];
+
+  const ghostStates: GhostState[] = GHOSTS.map((g, i) => {
+    const start = GHOST_STARTS[i]!;
+    const state: GhostState = {
       name: g.name,
       color: g.color,
-      points: [{ frame: 0, x: corners[i].x, y: corners[i].y }],
-      dead: [],
-    },
-  }));
+      x: start.x,
+      y: start.y,
+      dir: i === 0 ? 0 : 3,
+      mode: i === 0 ? "normal" : "house",
+      releaseFrame: start.delay,
+      lastScaredMove: -999,
+      pendingReverse: false,
+      points: [
+        {
+          frame: 0,
+          x: start.x,
+          y: start.y,
+          dir: i === 0 ? 0 : 3,
+          mode: i === 0 ? "normal" : "house",
+        },
+      ],
+    };
+    return state;
+  });
 
   let score = 0;
   let powerUntil = -1;
+  let hurtUntil = -1;
+  let dead = false;
+  let respawnFrame = 0;
   let hits = 0;
+  let ghostEaten = 0;
   let lastFrame = 0;
+  let lastPhase = phaseOf(0);
+  const totalFramesCap = PACMAN_MAX_FRAMES;
 
-  const activePower = (tick: number) => tick <= powerUntil;
-
-  const closePower = (tick: number) => {
-    const last = powerWindows[powerWindows.length - 1];
-    if (last && last.end > tick) last.end = tick;
+  const closeWindow = (
+    list: { start: number; end: number }[],
+    frame: number,
+  ) => {
+    const last = list[list.length - 1];
+    if (last && last.end > frame) last.end = frame;
   };
 
-  const eatPelletAt = (x: number, y: number, tick: number) => {
-    const key = keyOf(x, y);
-    if (!pelletsRemaining.has(key)) return;
-    pelletsRemaining.delete(key);
-    const power = powerSet.has(key);
-    eaten.push({ x, y, level: board.levels[x][y], frame: tick, power });
+  const resetGhosts = (frame: number) => {
+    ghostStates.forEach((g, i) => {
+      const start = GHOST_STARTS[i]!;
+      g.x = start.x;
+      g.y = start.y;
+      g.dir = i === 0 ? 0 : 3;
+      g.mode = i === 0 ? "normal" : "house";
+      g.releaseFrame = frame + start.delay;
+      g.lastScaredMove = -999;
+      g.pendingReverse = false;
+    });
+    lastPhase = phaseOf(frame);
+  };
+
+  const eatCellAt = (idx: number, frame: number) => {
+    if (!pellets[idx]) return false;
+    pellets[idx] = 0;
+    remaining--;
+    const x = xOf(idx);
+    const y = yOf(idx);
+    const level = board.levels[x]?.[y] ?? 1;
+    const power = powerCells[idx] === 1;
+    eaten.push({ x, y, level, frame, power });
     score += power ? 50 : 10;
     scoreEvents.push({
-      frame: tick,
+      frame,
       score,
       x,
       y,
       label: power ? "POWER!" : "+10",
     });
     if (power) {
-      if (powerWindows.length) closePower(tick);
-      powerUntil = tick + POWER_FRAMES;
-      powerWindows.push({ start: tick, end: tick + POWER_FRAMES });
+      if (powerUntil >= 0) {
+        closeWindow(powerWindows, frame);
+        closeWindow(hurtWindows, frame);
+      }
+      powerUntil = frame + POWER_FRAMES;
+      hurtUntil = frame + POWER_FRAMES;
+      powerWindows.push({ start: frame, end: frame + POWER_FRAMES });
+      hurtWindows.push({ start: frame, end: frame + POWER_FRAMES });
+      for (const g of ghostStates) {
+        if (g.mode === "normal" || g.mode === "scared") {
+          g.mode = "scared";
+          g.lastScaredMove = -999;
+          g.pendingReverse = true;
+        }
+      }
     }
+    pelletDist = bfsFrom(pelletList());
+    return true;
   };
 
-  // 起始格若有豆子，第 1 帧吃掉，保证静态首帧仍是完整棋盘。
-  if (pelletsRemaining.has(keyOf(pac.x, pac.y))) eatPelletAt(pac.x, pac.y, 1);
+  const dirToIndex = (from: number, to: number): Dir => {
+    const dx = xOf(to) - xOf(from);
+    const dy = yOf(to) - yOf(from);
+    if (dx === 1) return 0;
+    if (dy === 1) return 1;
+    if (dx === -1) return 2;
+    return 3;
+  };
 
-  const resetRound = (tick: number) => {
+  const choosePacNext = (
+    cur: number,
+    dir: Dir,
+    danger: Int16Array,
+  ): number | null => {
+    let best = -1;
+    let bestDist = Number.POSITIVE_INFINITY;
+    let bestSame = false;
+    let bestPri = 99;
+    const rev = OPPOSITE[dir]!;
+    for (const to of ADJ[cur]!) {
+      const d = pelletDist[to]!;
+      if (d < 0) continue;
+      const cost = d + danger[to]!;
+      const nd = dirToIndex(cur, to);
+      const same = nd === dir;
+      let pri = DIR_PRIORITY.indexOf(nd);
+      if (nd === rev) pri += 4;
+      if (
+        cost < bestDist ||
+        (cost === bestDist &&
+          (same && !bestSame ? true : same === bestSame && pri < bestPri))
+      ) {
+        best = to;
+        bestDist = cost;
+        bestSame = same;
+        bestPri = pri;
+      }
+    }
+    return best < 0 ? null : best;
+  };
+
+  const buildDanger = () => {
+    const danger = new Int16Array(CELL_COUNT);
+    for (const g of ghostStates) {
+      if (g.mode !== "normal") continue;
+      const dist = bfsFrom(indexOf(g.x, g.y));
+      for (let i = 0; i < CELL_COUNT; i++) {
+        const d = dist[i]!;
+        if (d < 0 || d > 5) continue;
+        danger[i] = Math.max(danger[i]!, (6 - d) * 8);
+      }
+    }
+    return danger;
+  };
+
+  const chooseGhostStep = (
+    g: GhostState,
+    options: number[],
+    targetIdx: number,
+    targetDist?: Int16Array,
+  ): number => {
+    if (!options.length) return indexOf(g.x, g.y);
+    let best = options[0]!;
+    let bestD = Number.POSITIVE_INFINITY;
+    let bestPri = 99;
+    const dist = targetDist ?? bfsFrom(targetIdx);
+    for (const to of options) {
+      const d = dist[to]!;
+      const nd = dirToIndex(indexOf(g.x, g.y), to);
+      const pri = DIR_PRIORITY.indexOf(nd);
+      if (d < bestD || (d === bestD && pri < bestPri)) {
+        best = to;
+        bestD = d;
+        bestPri = pri;
+      }
+    }
+    return best;
+  };
+
+  const moveGhostOne = (g: GhostState, next: number, baseDir?: Dir) => {
+    const from = indexOf(g.x, g.y);
+    g.x = xOf(next);
+    g.y = yOf(next);
+    g.dir = baseDir ?? dirToIndex(from, next);
+  };
+
+  const ghostTarget = (g: GhostState, index: number, frame: number) => {
+    if (phaseOf(frame) === "scatter") {
+      const corner = SCATTER_CORNERS[index]!;
+      return { x: corner.x, y: corner.y };
+    }
+    if (index === 0) return { x: pac.x, y: pac.y };
+    if (index === 1) {
+      const pivotX = pac.x + DIRS[pac.dir]!.dx * 2;
+      const pivotY = pac.y + DIRS[pac.dir]!.dy * 2;
+      const blinky = ghostStates[0]!;
+      return { x: pivotX * 2 - blinky.x, y: pivotY * 2 - blinky.y };
+    }
+    if (index === 2) {
+      const aheadX = pac.x + DIRS[pac.dir]!.dx * 4;
+      const aheadY = pac.y + DIRS[pac.dir]!.dy * 4;
+      return {
+        x: aheadX + (pac.dir === 3 ? -4 : 0),
+        y: aheadY,
+      };
+    }
+    const blinky = ghostStates[0]!;
+    const far = Math.abs(g.x - pac.x) + Math.abs(g.y - pac.y) > 8;
+    return far ? { x: pac.x, y: pac.y } : { x: blinky.x, y: blinky.y };
+  };
+
+  const moveGhost = (g: GhostState, index: number, frame: number) => {
+    const cur = indexOf(g.x, g.y);
+    if (g.mode === "eyes") {
+      if (g.x === PACMAN_HOME.x && g.y === PACMAN_HOME.y) {
+        g.mode = "house";
+        g.releaseFrame = frame;
+        return;
+      }
+      const target = indexOf(PACMAN_HOME.x, PACMAN_HOME.y);
+      const options = ADJ[cur]!.filter((to) => to !== cur);
+      if (!options.length) return;
+      const next = chooseGhostStep(g, options, target);
+      moveGhostOne(g, next);
+      if (g.x === PACMAN_HOME.x && g.y === PACMAN_HOME.y) {
+        g.mode = "house";
+        g.releaseFrame = frame;
+      }
+      return;
+    }
+
+    if (g.mode === "house") {
+      if (frame < g.releaseFrame) return;
+      if (g.x === GHOST_EXIT.x && g.y === GHOST_EXIT.y) {
+        g.mode = "normal";
+        g.pendingReverse = false;
+        return;
+      }
+      const exit = indexOf(GHOST_EXIT.x, GHOST_EXIT.y);
+      const options = ADJ[cur]!;
+      const next = chooseGhostStep(g, options, exit);
+      moveGhostOne(g, next);
+      if (g.x === GHOST_EXIT.x && g.y === GHOST_EXIT.y) {
+        g.mode = "normal";
+        g.pendingReverse = false;
+      }
+      return;
+    }
+
+    if (g.mode === "scared") {
+      if (frame - g.lastScaredMove < 2) return;
+      g.lastScaredMove = frame;
+    }
+
+    const rev = OPPOSITE[g.dir]!;
+    let options = ADJ[cur]!.filter((to) => dirToIndex(cur, to) !== rev);
+    if (!options.length) options = [...(ADJ[cur] ?? [])];
+
+    if (g.pendingReverse) {
+      const back = ADJ[cur]!.find((to) => dirToIndex(cur, to) === rev);
+      g.pendingReverse = false;
+      if (back !== undefined) {
+        moveGhostOne(g, back, rev);
+        return;
+      }
+    }
+
+    if (g.mode === "scared") {
+      const pick = Math.min(
+        options.length - 1,
+        Math.floor(rng() * options.length),
+      );
+      moveGhostOne(g, options[pick]!);
+      return;
+    }
+
+    const target = ghostTarget(g, index, frame);
+    const tx = clamp(Math.round(target.x), PACMAN_WIDTH - 1);
+    const ty = clamp(Math.round(target.y), PACMAN_HEIGHT - 1);
+    const next = chooseGhostStep(g, options, indexOf(tx, ty));
+    moveGhostOne(g, next);
+  };
+
+  const killPac = (frame: number) => {
+    if (dead) return;
+    dead = true;
+    respawnFrame = frame + DEATH_FRAMES;
     hits++;
-    pac.x = spawn.x;
-    pac.y = spawn.y;
-    pacDir = 0;
-    pacAngle = 0;
-    pacTrack.push({ frame: tick, x: pac.x, y: pac.y, angle: pacAngle });
-    for (let j = 0; j < ghostStates.length; j++) {
-      const gg = ghostStates[j];
-      gg.x = corners[j].x;
-      gg.y = corners[j].y;
-      gg.dead = false;
-      gg.track.points.push({ frame: tick, x: gg.x, y: gg.y });
-    }
-    if (powerWindows.length) closePower(tick);
-    powerUntil = -1;
-  };
-
-  const eatGhost = (g: GhostState, tick: number) => {
-    g.dead = true;
-    g.deadUntil = tick + 7;
-    g.track.dead.push({ start: tick, end: g.deadUntil });
-    score += 200;
-    scoreEvents.push({ frame: tick, score, x: g.x, y: g.y, label: "+200" });
-  };
-
-  for (let tick = 1; tick <= MAX_FRAMES; tick++) {
-    lastFrame = tick;
-    if (powerUntil >= 0 && tick > powerUntil) {
-      closePower(tick);
+    deaths.push({ start: frame, end: respawnFrame });
+    if (powerUntil >= 0) {
+      closeWindow(powerWindows, frame);
+      closeWindow(hurtWindows, frame);
       powerUntil = -1;
     }
-
-    // 1) 吃豆人：沿最短曼哈顿路径找最近的豆子，并避开未被吓退的幽灵。
-    const pacNeighbors = freeNeighbors(board, pac.x, pac.y);
-    const normalGhosts = ghostStates.filter(
-      (g) => !g.dead && !activePower(tick),
-    );
-    const scaredGhosts = ghostStates.filter(
-      (g) => !g.dead && activePower(tick),
-    );
-    const candidatePellets = Array.from(pelletsRemaining).map((k) => {
-      const [x, y] = k.split(":").map(Number);
-      return { x, y };
-    });
-    let nextPac = pacNeighbors[0];
-    if (candidatePellets.length) {
-      let bestScore = Number.POSITIVE_INFINITY;
-      for (const c of pacNeighbors) {
-        let nearest = Number.POSITIVE_INFINITY;
-        for (const p of candidatePellets)
-          nearest = Math.min(nearest, manhattan(c, p));
-        let scoreValue = nearest;
-        for (const g of normalGhosts) {
-          const d = manhattan(c, g);
-          scoreValue += d === 0 ? 80 : d === 1 ? 8 : d === 2 ? 2 : 0;
-        }
-        for (const g of scaredGhosts) {
-          const d = manhattan(c, g);
-          if (d <= 4) scoreValue -= (5 - d) * 2;
-        }
-        const preferred =
-          c.x - pac.x === DIRS[pacDir].dx && c.y - pac.y === DIRS[pacDir].dy;
-        if (scoreValue < bestScore || (scoreValue === bestScore && preferred)) {
-          bestScore = scoreValue;
-          nextPac = c;
-        }
-      }
-    }
-    const prevPac = { x: pac.x, y: pac.y };
-    pac.x = nextPac.x;
-    pac.y = nextPac.y;
-    pacDir = dirTo(prevPac, nextPac);
-    const targetAngle = DIRS[pacDir].angle;
-    let delta = targetAngle - (pacAngle % 360);
-    while (delta > 180) delta -= 360;
-    while (delta < -180) delta += 360;
-    pacAngle += delta;
-    if (pelletsRemaining.has(keyOf(pac.x, pac.y)))
-      eatPelletAt(pac.x, pac.y, tick);
-    pacTrack.push({ frame: tick, x: pac.x, y: pac.y, angle: pacAngle });
-
-    // 2) 吃豆人移动后立即判碰撞（能量豆在本帧生效）。
-    let collided = false;
+    hurtUntil = -1;
     for (const g of ghostStates) {
-      if (g.dead || g.x !== pac.x || g.y !== pac.y) continue;
-      if (activePower(tick)) eatGhost(g, tick);
-      else {
-        resetRound(tick);
-        collided = true;
-        break;
+      if (g.mode === "scared") g.mode = "normal";
+    }
+  };
+
+  const eatGhost = (g: GhostState, frame: number) => {
+    if (g.mode !== "scared") return;
+    g.mode = "eyes";
+    g.lastScaredMove = -999;
+    g.pendingReverse = false;
+    ghostEaten++;
+    score += 200;
+    scoreEvents.push({ frame, score, x: g.x, y: g.y, label: "+200" });
+  };
+
+  const resolveCollisions = (frame: number): boolean => {
+    for (const g of ghostStates) {
+      if (g.x !== pac.x || g.y !== pac.y) continue;
+      if (g.mode === "scared") {
+        eatGhost(g, frame);
+      } else if (g.mode === "normal") {
+        killPac(frame);
+        return true;
       }
     }
-    if (collided) continue;
+    return false;
+  };
 
-    // 3) 幽灵：速度是吃豆人的一半；四个幽灵目标各不相同。
-    const blinky = ghostStates[0];
-    for (let i = 0; i < ghostStates.length; i++) {
-      const g = ghostStates[i];
-      if (g.dead) {
-        if (tick >= g.deadUntil) {
-          g.dead = false;
-          g.x = g.spawn.x;
-          g.y = g.spawn.y;
-          g.track.points.push({ frame: tick, x: g.x, y: g.y });
-        }
-        continue;
-      }
-      if ((tick + i) % 2 !== 0) continue;
-      const neighbors = freeNeighbors(board, g.x, g.y);
-      const nonReverse = neighbors.filter(
-        (c) => !(c.x === g.x - DIRS[g.dir].dx && c.y === g.y - DIRS[g.dir].dy),
-      );
-      const options = nonReverse.length ? nonReverse : neighbors;
-      const frightened = activePower(tick);
-      let target: Cell;
-      if (frightened) {
-        target = { x: 2 * g.x - pac.x, y: 2 * g.y - pac.y };
-      } else if (i === 0) {
-        target = { x: pac.x, y: pac.y };
-      } else if (i === 1) {
-        target = {
-          x: pac.x + DIRS[pacDir].dx * 4,
-          y: pac.y + DIRS[pacDir].dy * 4,
-        };
-      } else if (i === 2) {
-        const pivot = {
-          x: pac.x + DIRS[pacDir].dx * 2,
-          y: pac.y + DIRS[pacDir].dy * 2,
-        };
-        target = { x: pivot.x * 2 - blinky.x, y: pivot.y * 2 - blinky.y };
-      } else {
-        const far = manhattan(g, pac) > 8;
-        target = far
-          ? { x: pac.x, y: pac.y }
-          : { x: board.w - 1, y: board.h - 1 };
-      }
-      // 面向目标距离，平局优先保持原方向。
-      let step = options[0];
-      let bestDist = Number.POSITIVE_INFINITY;
-      for (const c of options) {
-        const dist = manhattan(c, target);
-        const forward =
-          c.x - g.x === DIRS[g.dir].dx && c.y - g.y === DIRS[g.dir].dy;
-        if (dist < bestDist || (dist === bestDist && forward)) {
-          bestDist = dist;
-          step = c;
-        }
-      }
-      const prev = { x: g.x, y: g.y };
-      g.x = step.x;
-      g.y = step.y;
-      g.dir = dirTo(prev, step);
-      g.track.points.push({ frame: tick, x: g.x, y: g.y });
+  let frame = 1;
+  for (; frame <= totalFramesCap; frame++) {
+    lastFrame = frame;
 
-      // 4) 幽灵移动后判碰撞。
-      if (g.x === pac.x && g.y === pac.y) {
-        if (activePower(tick)) eatGhost(g, tick);
-        else {
-          resetRound(tick);
-          collided = true;
-          break;
-        }
+    if (dead && frame < respawnFrame) {
+      pacTrack.push({
+        frame,
+        x: pac.x,
+        y: pac.y,
+        dir: pac.dir,
+        angle: pac.angle,
+        fill: "dead",
+      });
+      for (const g of ghostStates) {
+        g.points.push({
+          frame,
+          x: g.x,
+          y: g.y,
+          dir: g.dir,
+          mode: g.mode,
+        });
+      }
+      continue;
+    }
+
+    if (dead && frame >= respawnFrame) {
+      dead = false;
+      pac.x = PACMAN_START.x;
+      pac.y = PACMAN_START.y;
+      pac.dir = 3;
+      pac.angle = DIRS[3]!.angle;
+      resetGhosts(frame);
+      hurtUntil = -1;
+    }
+
+    if (powerUntil >= 0 && frame >= powerUntil) {
+      powerUntil = -1;
+      for (const g of ghostStates) {
+        if (g.mode === "scared") g.mode = "normal";
       }
     }
-    if (collided) continue;
 
-    if (pelletsRemaining.size === 0) break;
+    const phase = phaseOf(frame);
+    if (phase !== lastPhase) {
+      lastPhase = phase;
+      for (const g of ghostStates) {
+        if (g.mode === "normal" || g.mode === "scared") g.pendingReverse = true;
+      }
+    }
+
+    // 起点格若本身有豆，第 1 帧先吃掉，避免离开后遗漏。
+    if (frame === 1) eatCellAt(indexOf(pac.x, pac.y), frame);
+
+    if (remaining > 0) {
+      const next = choosePacNext(indexOf(pac.x, pac.y), pac.dir, buildDanger());
+      if (next !== null) {
+        const from = indexOf(pac.x, pac.y);
+        pac.x = xOf(next);
+        pac.y = yOf(next);
+        pac.dir = dirToIndex(from, next);
+        pac.angle = DIRS[pac.dir]!.angle;
+        eatCellAt(next, frame);
+      }
+    }
+
+    let died = resolveCollisions(frame);
+
+    if (!died) {
+      ghostStates.forEach((g, i) => {
+        if (dead) return;
+        moveGhost(g, i, frame);
+      });
+      died = resolveCollisions(frame);
+    }
+
+    const fill: PacFill = dead ? "dead" : frame < hurtUntil ? "hurt" : "normal";
+    pacTrack.push({
+      frame,
+      x: pac.x,
+      y: pac.y,
+      dir: pac.dir,
+      angle: pac.angle,
+      fill,
+    });
+    for (const g of ghostStates) {
+      g.points.push({
+        frame,
+        x: g.x,
+        y: g.y,
+        dir: g.dir,
+        mode: g.mode,
+      });
+    }
+
+    if (remaining === 0) break;
   }
 
-  const totalFrames = Math.min(MAX_FRAMES, lastFrame) + END_HOLD;
-  const lastPac = pacTrack[pacTrack.length - 1];
-  pacTrack.push({
-    frame: totalFrames,
-    x: lastPac.x,
-    y: lastPac.y,
-    angle: lastPac.angle,
-  });
+  const tail = 5;
+  const totalFrames = Math.min(totalFramesCap, lastFrame) + tail;
+  const lastPac = pacTrack[pacTrack.length - 1]!;
+  const lastGhost = ghostStates.map((g) => g.points[g.points.length - 1]!);
+  for (
+    let f = pacTrack[pacTrack.length - 1]!.frame + 1;
+    f <= totalFrames;
+    f++
+  ) {
+    pacTrack.push({
+      ...lastPac,
+      frame: f,
+      fill: dead ? "dead" : lastPac.fill,
+    });
+    ghostStates.forEach((g, i) => {
+      const p = lastGhost[i]!;
+      g.points.push({ ...p, frame: f });
+    });
+  }
 
   return {
     totalFrames,
     pac: pacTrack,
-    ghosts: ghostStates.map((g) => g.track),
+    ghosts: ghostStates.map((g) => ({
+      name: g.name,
+      color: g.color,
+      points: g.points,
+    })),
     eaten,
     powerWindows,
+    hurtWindows,
+    deaths,
     scoreEvents,
     hits,
-    pelletsLeft: pelletsRemaining.size,
+    ghostEaten,
+    pelletCount: totalPellets,
+    pelletsLeft: remaining,
+    maze: {
+      wallCount: MAZE.wallCount,
+      connected: MAZE.connected,
+      deadEnds: MAZE.deadEnds,
+    },
   };
 };

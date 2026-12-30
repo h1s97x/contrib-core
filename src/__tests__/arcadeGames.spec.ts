@@ -11,7 +11,14 @@ import {
 import { galagaRenderer } from "../renderers/games/galaga/renderer";
 import { simulateMinesweeper } from "../renderers/games/minesweeper/core";
 import { minesweeperRenderer } from "../renderers/games/minesweeper/renderer";
-import { simulatePacman } from "../renderers/games/pacman/core";
+import {
+  PACMAN_HEIGHT,
+  PACMAN_WIDTH,
+  pacmanNeighbors,
+  pacmanWallsAt,
+  simulatePacman,
+} from "../renderers/games/pacman/core";
+import { pacmanRenderer } from "../renderers/games/pacman/renderer";
 import { simulatePuzzleBobble } from "../renderers/games/puzzle-bobble/core";
 import { puzzleBobbleRenderer } from "../renderers/games/puzzle-bobble/renderer";
 import { simulateTetris } from "../renderers/games/tetris/core";
@@ -37,37 +44,189 @@ const demoBoard = () => {
   return boardOf(cellsToGrid(cells), cells);
 };
 
-it("simulates pacman with pellets, power windows and ghost deaths", () => {
-  const board = demoBoard();
+const referencePacmanCells = (): Cell[] => {
+  const rows = [
+    "10000001011111010101100001000001121111100101101000000",
+    "00000000011100111301110001101111111111111111111100104",
+    "10000010111111111201111111100111111111011111111011114",
+    "00000010111111112111111111101111111111111111111011104",
+    "10000010110111112111111001101111111111101111111011000",
+    "00000010111111112111100001111111111111111100110001100",
+    "00000010111110100112010000000011111100111101010000000",
+  ];
+  const cells: Cell[] = [];
+  for (let x = 0; x < PACMAN_WIDTH; x++)
+    for (let y = 0; y < PACMAN_HEIGHT; y++) {
+      const level = Number(rows[y]![x]);
+      cells.push({ x, y, date: "", count: level, level });
+    }
+  return cells;
+};
+
+const referencePacmanBoard = () => {
+  const cells = referencePacmanCells();
+  return boardOf(cellsToGrid(cells), cells);
+};
+
+const pacmanAdjacent = (
+  fromX: number,
+  fromY: number,
+  toX: number,
+  toY: number,
+) => pacmanNeighbors(fromX, fromY).some((p) => p.x === toX && p.y === toY);
+
+it("simulates pacman with true walls, all pellets, power and eyes states", () => {
+  const board = referencePacmanBoard();
   const sim = simulatePacman(board);
   expect(JSON.stringify(simulatePacman(board))).toBe(JSON.stringify(sim));
 
-  const initialPellets = board.points.filter((p) => p.level > 0).length;
-  expect(sim.pelletsLeft).toBe(initialPellets - sim.eaten.length);
-  expect(sim.eaten.some((e) => e.power)).toBe(true);
-  expect(sim.powerWindows.length).toBeGreaterThan(0);
-  expect(sim.scoreEvents.some((e) => e.label === "POWER!")).toBe(true);
-  expect(sim.scoreEvents.some((e) => e.label === "+200")).toBe(true);
-  expect(sim.ghosts.map((g) => g.name)).toEqual([
-    "Blinky",
-    "Pinky",
-    "Inky",
-    "Clyde",
-  ]);
-  for (const g of sim.ghosts) {
-    expect(g.points[0].frame).toBe(0);
-    expect(g.points.every((p) => p.frame <= sim.totalFrames)).toBe(true);
-    for (const w of g.dead) {
-      expect(w.end - w.start).toBe(7);
-      expect(
-        sim.powerWindows.some((pw) => w.start >= pw.start && w.start <= pw.end),
-      ).toBe(true);
-    }
-  }
-  expect(sim.totalFrames).toBeLessThanOrEqual(160);
+  expect(sim.pelletCount).toBe(239);
+  expect(sim.pelletsLeft).toBe(0);
+  expect(sim.eaten.length).toBe(239);
   expect(
     sim.eaten.every((e) => e.frame >= 1 && e.frame < sim.totalFrames),
   ).toBe(true);
+  expect(sim.eaten.filter((e) => e.power).length).toBe(3);
+  expect(sim.eaten.every((e) => e.power === e.level >= 4)).toBe(true);
+  expect(sim.powerWindows.length).toBeGreaterThan(0);
+  expect(
+    sim.powerWindows.every((w) => w.end - w.start > 0 && w.end - w.start <= 15),
+  ).toBe(true);
+  expect(sim.powerWindows.some((w) => w.end - w.start === 15)).toBe(true);
+  expect(sim.hurtWindows.length).toBe(sim.powerWindows.length);
+  expect(
+    sim.hurtWindows.every((w) => w.end - w.start > 0 && w.end - w.start <= 15),
+  ).toBe(true);
+  expect(sim.deaths.length).toBe(sim.hits);
+  expect(sim.deaths.length).toBeGreaterThan(0);
+  expect(sim.deaths.every((w) => w.end - w.start === 10)).toBe(true);
+  expect(sim.pac.some((p) => p.fill === "dead")).toBe(true);
+  expect(sim.pac.some((p) => p.fill === "hurt")).toBe(true);
+
+  expect(sim.scoreEvents.some((e) => e.label === "POWER!")).toBe(true);
+  expect(sim.scoreEvents.some((e) => e.label === "+200")).toBe(true);
+  expect(sim.ghostEaten).toBeGreaterThan(0);
+  expect(sim.ghosts.map((g) => g.name)).toEqual([
+    "Blinky",
+    "Inky",
+    "Pinky",
+    "Clyde",
+  ]);
+  for (const g of sim.ghosts) {
+    expect(g.points.length).toBe(sim.totalFrames + 1);
+    expect(g.points[0]!.frame).toBe(0);
+    expect(g.points.every((p, i) => p.frame === i)).toBe(true);
+    expect(g.points.some((p) => p.mode === "scared")).toBe(true);
+  }
+  expect(
+    sim.ghosts.filter((g) => g.points.some((p) => p.mode === "house")).length,
+  ).toBeGreaterThanOrEqual(3);
+  expect(sim.ghosts.some((g) => g.points.some((p) => p.mode === "eyes"))).toBe(
+    true,
+  );
+  expect(sim.pac.length).toBe(sim.totalFrames + 1);
+  expect(sim.pac.every((p, i) => p.frame === i)).toBe(true);
+  expect(sim.totalFrames).toBeGreaterThanOrEqual(1200);
+  expect(sim.totalFrames).toBeLessThanOrEqual(1500);
+});
+
+it("keeps pacman and ghosts inside the connected 59-segment maze", () => {
+  const sim = simulatePacman(referencePacmanBoard());
+  expect(sim.maze).toEqual({ wallCount: 59, connected: true, deadEnds: 0 });
+
+  const walls = pacmanWallsAt(24);
+  expect(walls.length).toBe(59);
+  expect(new Set(walls.map((w) => w.id)).size).toBe(59);
+  expect(walls.filter((w) => w.kind === "h").length).toBe(33);
+  expect(walls.filter((w) => w.kind === "v").length).toBe(26);
+  for (const w of walls) {
+    expect(w.kind === "h" ? w.height : w.width).toBe(2);
+    expect(w.x).toBeGreaterThanOrEqual(-2);
+    expect(w.y).toBeGreaterThanOrEqual(24 - 2);
+    expect(w.x + w.width).toBeLessThanOrEqual(1166);
+  }
+
+  const seen = new Set<string>(["0:1"]);
+  const queue = [{ x: 0, y: 1 }];
+  while (queue.length) {
+    const cur = queue.shift()!;
+    for (const next of pacmanNeighbors(cur.x, cur.y)) {
+      expect(Math.abs(next.x - cur.x) + Math.abs(next.y - cur.y)).toBe(1);
+      expect(pacmanAdjacent(next.x, next.y, cur.x, cur.y)).toBe(true);
+      const key = `${next.x}:${next.y}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      queue.push(next);
+    }
+  }
+  expect(seen.size).toBe(PACMAN_WIDTH * PACMAN_HEIGHT);
+  expect(pacmanAdjacent(0, 1, 0, 2)).toBe(false);
+  expect(pacmanAdjacent(0, 1, 0, 0)).toBe(true);
+  expect(pacmanAdjacent(0, 1, 1, 1)).toBe(true);
+
+  for (let i = 1; i < sim.pac.length; i++) {
+    const prev = sim.pac[i - 1]!;
+    const cur = sim.pac[i]!;
+    if (prev.x === cur.x && prev.y === cur.y) continue;
+    if (prev.fill === "dead" && cur.fill !== "dead") {
+      const atSpawn = cur.x === 0 && cur.y === 1;
+      expect(atSpawn || pacmanAdjacent(0, 1, cur.x, cur.y)).toBe(true);
+      continue;
+    }
+    expect(pacmanAdjacent(prev.x, prev.y, cur.x, cur.y)).toBe(true);
+  }
+  const resetFrames = new Set(sim.deaths.map((d) => d.end));
+  for (const g of sim.ghosts) {
+    for (let i = 1; i < g.points.length; i++) {
+      const prev = g.points[i - 1]!;
+      const cur = g.points[i]!;
+      if (prev.x === cur.x && prev.y === cur.y) continue;
+      if (resetFrames.has(cur.frame)) continue;
+      expect(pacmanAdjacent(prev.x, prev.y, cur.x, cur.y)).toBe(true);
+    }
+  }
+});
+
+it("renders pacman with bounded size, animation count and timeline", () => {
+  const cells = referencePacmanCells();
+  const grid = cellsToGrid(cells);
+  const options = {
+    drawOptions: parseEntry("out.svg?game=pacman")!.drawOptions,
+    animationOptions: { stepDurationMs: 100 },
+    paletteName: "github-light",
+  };
+  const svg = pacmanRenderer.createSvg(
+    createRenderContext(grid, cells),
+    options,
+  );
+  expect(svg).toContain("pacman arcade");
+  expect(svg).toContain("prefers-reduced-motion");
+  expect(svg).toContain("prefers-color-scheme:dark");
+  expect(svg).toContain("pmWalls");
+  expect(svg).toContain("pmPac");
+  expect((svg.match(/class="g l\d"/g) ?? []).length).toBe(371);
+  expect(svg.length).toBeGreaterThanOrEqual(250_000);
+  expect(svg.length).toBeLessThanOrEqual(400_000);
+  const animations = svg.match(/<(animate|animateTransform)\b/g) ?? [];
+  expect(animations.length).toBeGreaterThanOrEqual(450);
+  expect(animations.length).toBeLessThanOrEqual(900);
+  expect(svg).toContain('dur="0.5s"');
+  const durations = [...svg.matchAll(/\bdur="([\d.]+)s"/g)].map((m) =>
+    Number(m[1]),
+  );
+  const maxDur = Math.max(...durations);
+  expect(maxDur).toBeGreaterThanOrEqual(250);
+  expect(maxDur).toBeLessThanOrEqual(300);
+  expect(maxDur).toBeCloseTo(
+    simulatePacman(referencePacmanBoard()).totalFrames * 0.2,
+    1,
+  );
+  expect(svg.length).toBeLessThan(1_800_000);
+  const again = pacmanRenderer.createSvg(
+    createRenderContext(grid, cells),
+    options,
+  );
+  expect(again).toBe(svg);
 });
 
 it("simulates breakout with multi-hit bricks, paddle bounces and scoring", () => {
@@ -155,6 +314,7 @@ it("renders all eight arcade games with dedicated layers", () => {
     ["minesweeper", "msFrame", minesweeperRenderer],
     ["puzzle-bobble", "pbShT", puzzleBobbleRenderer],
     ["bomberman", "bmPlT", bombermanRenderer],
+    ["pacman", "pmWalls", pacmanRenderer],
   ] as const) {
     const svg = renderer.createSvg(createRenderContext(grid, cells), options);
     expect(svg).toContain(`${name} arcade`);

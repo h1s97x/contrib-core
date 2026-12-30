@@ -1,132 +1,336 @@
 import type { RenderContext, RenderOptions, Renderer } from "../../types";
-import { boardOf } from "../shared";
+import { boardOf, themesOf, type Theme } from "../shared";
 import {
-  GAP,
+  CELL,
   GRID_TOP,
   PITCH,
-  blinkVisible,
   buildSmilSvg,
   cellCenterX,
   cellCenterY,
-  coverCell,
   fmt,
-  rotateAnim,
-  spriteFrames,
   stateAnim,
   timelineSeconds,
-  toggleAnim,
-  translateAnim,
 } from "../smil";
-import { simulatePacman } from "./core";
+import {
+  pacmanWallsAt,
+  simulatePacman,
+  type GhostPoint,
+  type PacFill,
+  type PacPoint,
+  type PacmanSim,
+} from "./core";
 
-/** 固定迷宫横墙：落在行间 2px 缝里，不遮挡贡献格。 */
-const H_WALLS: [number, number][][] = [
-  [
-    [5, 9],
-    [20, 23],
-    [29, 32],
-    [41, 45],
-  ],
-  [
-    [0, 1],
-    [6, 9],
-    [13, 19],
-    [25, 25],
-    [27, 27],
-    [34, 39],
-    [43, 47],
-    [51, 52],
-  ],
-  [
-    [2, 3],
-    [18, 18],
-    [34, 34],
-    [49, 50],
-  ],
-  [
-    [5, 9],
-    [19, 20],
-    [25, 28],
-    [32, 33],
-  ],
-  [
-    [0, 4],
-    [10, 15],
-    [23, 26],
-    [35, 40],
-    [47, 52],
-  ],
-  [
-    [8, 11],
-    [20, 23],
-    [30, 33],
-    [42, 45],
-  ],
+const PAC_NORMAL = "#ffd60a";
+const PAC_HURT = "#ff4d4d";
+const PAC_DEAD = "#8b8b8b";
+const MOUTH_SEC = 0.5;
+
+const GHOST_BODY = [
+  "...####...",
+  "..######..",
+  ".########.",
+  "##########",
+  "##########",
+  "##########",
+  "##########",
+  "##########",
+  "##.####.##",
+  "#.#.##.#.#",
 ];
 
-/** 固定迷宫竖墙：落在列间 2px 缝里。 */
-const V_WALLS: [number, number, number][] = [
-  [3, 0, 1],
-  [9, 2, 3],
-  [15, 0, 1],
-  [21, 4, 5],
-  [26, 1, 2],
-  [32, 3, 4],
-  [38, 5, 6],
-  [44, 1, 2],
-  [50, 3, 4],
-];
-
-const ghostSymbol = (
-  id: string,
-  color: string,
-  frame: number,
-  scared = false,
-) => {
-  const stroke = scared ? "#1e3a8a" : "#111827";
-  const skirt =
-    frame === 0
-      ? "M2 18V8.5C2 2.5 18 2.5 18 8.5V18L14.5 15.4L11 18L7.5 15.4L4 18Z"
-      : "M2 18L4 15.6L7.5 18L11 15.6L14.5 18L18 15.6V8.5C18 2.5 2 2.5 2 8.5Z";
-  const eyes = scared
-    ? `<rect x="5.6" y="6.6" width="3" height="3" rx=".6" fill="#fff"/><rect x="11.4" y="6.6" width="3" height="3" rx=".6" fill="#fff"/><path d="M6.5 13H8L9 11.8L10 13H11.5L12.6 14.2L13.5 13H14" fill="none" stroke="#fff" stroke-width=".8" stroke-linecap="round"/>`
-    : `<ellipse cx="7" cy="8" rx="2.4" ry="2.7" fill="#fff"/><ellipse cx="13" cy="8" rx="2.4" ry="2.7" fill="#fff"/><circle cx="7.8" cy="8.3" r="1.15" fill="#1e3a8a"/><circle cx="13.8" cy="8.3" r="1.15" fill="#1e3a8a"/>`;
-  return `<symbol id="${id}" viewBox="0 0 20 20"><path d="${skirt}" fill="${color}" stroke="${stroke}" stroke-width="1" stroke-linejoin="round"/>${eyes}</symbol>`;
+const PUPIL_OFFSET: Record<number, { dx: number; dy: number }> = {
+  0: { dx: 2, dy: 1 },
+  1: { dx: 1, dy: 2 },
+  2: { dx: 0, dy: 1 },
+  3: { dx: 1, dy: 0 },
 };
 
-const PAC_SYMBOLS = [
-  `<symbol id="pm-pac-0" viewBox="0 0 20 20"><path d="M10 10L19 6.2A9 9 0 1 1 19 13.8Z" fill="#ffd23f" stroke="#b45309" stroke-width="1" stroke-linejoin="round"/><circle cx="10.6" cy="5.4" r="1.05" fill="#7c2d12"/></symbol>`,
-  `<symbol id="pm-pac-1" viewBox="0 0 20 20"><path d="M10 10L19 9A9 9 0 1 1 19 11Z" fill="#ffd23f" stroke="#b45309" stroke-width="1" stroke-linejoin="round"/><circle cx="10.6" cy="5.4" r="1.05" fill="#7c2d12"/></symbol>`,
-];
+const FILL_COLOR: Record<PacFill, string> = {
+  normal: PAC_NORMAL,
+  hurt: PAC_HURT,
+  dead: PAC_DEAD,
+};
 
-const mazeRects = (w: number, h: number, gridTop: number) => {
-  const scale = w / 53;
-  const out: string[] = [
-    `<rect class="pmWall" x="0" y="${gridTop - 4}" width="${fmt(w * PITCH, 0)}" height="${GAP}"/>`,
-    `<rect class="pmWall" x="0" y="${gridTop + h * PITCH - GAP}" width="${fmt(w * PITCH, 0)}" height="${GAP}"/>`,
-  ];
-  for (let r = 0; r < h - 1; r++) {
-    for (const [a, b] of H_WALLS[r % H_WALLS.length]) {
-      const from = Math.max(0, Math.min(w - 1, Math.round(a * scale)));
-      const to = Math.max(from, Math.min(w - 1, Math.round(b * scale)));
-      out.push(
-        `<rect class="pmWall" x="${from * PITCH}" y="${
-          gridTop + r * PITCH + 20
-        }" width="${(to - from + 1) * PITCH}" height="${GAP}"/>`,
+/** 原创 10×10 点阵幽灵：每个像素 2px，四方向换瞳孔，scared 与 eyes 独立。 */
+const ghostBodyRects = (color: string) => {
+  const rects: string[] = [];
+  GHOST_BODY.forEach((row, r) => {
+    [...row].forEach((ch, c) => {
+      if (ch !== "#") return;
+      rects.push(
+        `<rect x="${c * 2}" y="${r * 2}" width="2" height="2" fill="${color}"/>`,
+      );
+    });
+  });
+  return rects.join("");
+};
+
+const ghostEyes = (dir: number) => {
+  const o = PUPIL_OFFSET[dir]!;
+  return [
+    `<rect x="4" y="6" width="4" height="4" fill="#ffffff"/>`,
+    `<rect x="12" y="6" width="4" height="4" fill="#ffffff"/>`,
+    `<rect x="${4 + o.dx}" y="${6 + o.dy}" width="2" height="2" fill="#1d4ed8"/>`,
+    `<rect x="${12 + o.dx}" y="${6 + o.dy}" width="2" height="2" fill="#1d4ed8"/>`,
+  ].join("");
+};
+
+const defsOf = () => {
+  const parts: string[] = [];
+  const colors = ["#ff4d4d", "#44d7f0", "#ff8ad8", "#ffb347"];
+  colors.forEach((color, gi) => {
+    for (let d = 0; d < 4; d++) {
+      parts.push(
+        `<symbol id="pm-g-${gi}-${d}" viewBox="0 0 20 20">${ghostBodyRects(
+          color,
+        )}${ghostEyes(d)}</symbol>`,
       );
     }
-  }
-  for (const [c, r0, r1] of V_WALLS) {
-    const col = Math.max(0, Math.min(w - 2, Math.round(c * scale)));
-    const top = Math.max(0, Math.min(h - 1, r0));
-    const bottom = Math.max(top, Math.min(h - 1, r1));
-    out.push(
-      `<rect class="pmWall" x="${col * PITCH + 20}" y="${
-        gridTop + top * PITCH
-      }" width="${GAP}" height="${(bottom - top + 1) * PITCH - GAP}"/>`,
+  });
+  parts.push(
+    `<symbol id="pm-scared" viewBox="0 0 20 20">${ghostBodyRects(
+      "#2b5cff",
+    )}<rect x="4" y="6" width="3" height="3" fill="#ffffff"/><rect x="13" y="6" width="3" height="3" fill="#ffffff"/><rect x="5" y="7" width="1" height="1" fill="#1e3a8a"/><rect x="14" y="7" width="1" height="1" fill="#1e3a8a"/><path d="M4 14 L5.7 12.3 L7.4 14 L9.1 12.3 L10.8 14 L12.5 12.3 L14.2 14 L15.9 12.3" fill="none" stroke="#ffffff" stroke-width="1.2"/></symbol>`,
+  );
+  for (let d = 0; d < 4; d++) {
+    const o = PUPIL_OFFSET[d]!;
+    parts.push(
+      `<symbol id="pm-eyes-${d}" viewBox="0 0 20 20"><rect x="3" y="4" width="6" height="6" rx="2" fill="#0f172a"/><rect x="11" y="4" width="6" height="6" rx="2" fill="#0f172a"/><rect x="4" y="5" width="4" height="4" rx="1" fill="#ffffff"/><rect x="12" y="5" width="4" height="4" rx="1" fill="#ffffff"/><rect x="${3 + o.dx}" y="${5 + o.dy}" width="2" height="2" fill="#1d4ed8"/><rect x="${11 + o.dx}" y="${5 + o.dy}" width="2" height="2" fill="#1d4ed8"/></symbol>`,
     );
   }
-  return out;
+  return parts.join("");
+};
+
+/** 线性位移轨道：连续格线性插值，冻结段补保持帧，传送用 0.25 帧快速跳变。 */
+const trackTranslate = (
+  points: { frame: number; x: number; y: number }[],
+  total: number,
+  duration: number,
+  gridTop: number,
+) => {
+  if (!points.length) return "";
+  const toPx = (p: { x: number; y: number }) =>
+    `${fmt(cellCenterX(p.x), 1)},${fmt(cellCenterY(p.y, gridTop), 1)}`;
+  const keys: { frame: number; x: number; y: number }[] = [];
+  let prev = points[0]!;
+  keys.push({ frame: 0, x: prev.x, y: prev.y });
+  for (let i = 1; i < points.length; i++) {
+    const p = points[i]!;
+    if (p.x === prev.x && p.y === prev.y) continue;
+    const f = p.frame;
+    const adjacent = Math.abs(p.x - prev.x) + Math.abs(p.y - prev.y) === 1;
+    const last = keys[keys.length - 1]!;
+    if (adjacent) {
+      if (f - last.frame > 1) {
+        const holdFrame = f - 1;
+        if (holdFrame > last.frame)
+          keys.push({ frame: holdFrame, x: prev.x, y: prev.y });
+      }
+      keys.push({ frame: f, x: p.x, y: p.y });
+    } else {
+      const holdFrame = Math.max(last.frame + 0.25, f - 0.25);
+      if (holdFrame < f && holdFrame > last.frame) {
+        keys.push({ frame: holdFrame, x: prev.x, y: prev.y });
+      } else if (last.frame < f) {
+        keys.push({ frame: f - 0.0001, x: prev.x, y: prev.y });
+      }
+      keys.push({ frame: f, x: p.x, y: p.y });
+    }
+    prev = p;
+  }
+  const lastKey = keys[keys.length - 1]!;
+  if (lastKey.frame < total) {
+    keys.push({ frame: total, x: prev.x, y: prev.y });
+  }
+  const values: string[] = [];
+  const times: string[] = [];
+  const push = (frame: number, value: string) => {
+    const t = Math.max(0, Math.min(1, frame / Math.max(1, total)));
+    const ts = fmt(t, 5);
+    if (times.length && Number(ts) <= Number(times[times.length - 1])) return;
+    times.push(ts);
+    values.push(value);
+  };
+  for (const k of keys) push(k.frame, toPx(k));
+  if (values.length < 2 || values.every((v) => v === values[0])) return "";
+  return `<animateTransform attributeName="transform" type="translate" calcMode="linear" values="${values.join(
+    ";",
+  )}" keyTimes="${times.join(
+    ";",
+  )}" dur="${fmt(duration, 2)}s" repeatCount="indefinite"/>`;
+};
+
+const visibilityTrack = <T extends { frame: number }>(
+  points: T[],
+  select: (p: T) => boolean,
+  total: number,
+  duration: number,
+) => {
+  const initial = select(points[0]!) ? "1" : "0";
+  const stops: { frame: number; value: string }[] = [];
+  let prev = initial;
+  for (let i = 1; i < points.length; i++) {
+    const value = select(points[i]!) ? "1" : "0";
+    if (value === prev) continue;
+    stops.push({ frame: points[i]!.frame, value });
+    prev = value;
+  }
+  return {
+    initial,
+    anim: stateAnim("opacity", initial, stops, total, duration),
+  };
+};
+
+const layerUse = (id: string, initial: string, anim: string, size: number) =>
+  `<g opacity="${initial}">${anim}<use class="pmSprite" href="#${id}" width="${size}" height="${size}" x="${fmt(
+    -size / 2,
+    1,
+  )}" y="${fmt(-size / 2, 1)}"/></g>`;
+
+const ghostMarkup = (
+  ghostIndex: number,
+  track: { name: string; color: string; points: GhostPoint[] },
+  total: number,
+  duration: number,
+  gridTop: number,
+) => {
+  const pts = track.points;
+  const first = pts[0]!;
+  const x0 = cellCenterX(first.x);
+  const y0 = cellCenterY(first.y, gridTop);
+  const translate = trackTranslate(pts, total, duration, gridTop);
+  const normal = Array.from({ length: 4 }, (_, dir) => {
+    const { initial, anim } = visibilityTrack(
+      pts,
+      (p) => (p.mode === "normal" || p.mode === "house") && p.dir === dir,
+      total,
+      duration,
+    );
+    return layerUse(`pm-g-${ghostIndex}-${dir}`, initial, anim, CELL);
+  }).join("");
+  const scared = visibilityTrack(
+    pts,
+    (p) => p.mode === "scared",
+    total,
+    duration,
+  );
+  const eyes = Array.from({ length: 4 }, (_, dir) => {
+    const { initial, anim } = visibilityTrack(
+      pts,
+      (p) => p.mode === "eyes" && p.dir === dir,
+      total,
+      duration,
+    );
+    return layerUse(`pm-eyes-${dir}`, initial, anim, CELL);
+  }).join("");
+  return `<g class="pmGhostT pmGhost-${track.name}" transform="translate(${fmt(
+    x0,
+    1,
+  )},${fmt(y0, 1)})">${translate}<g class="pmGhostBody">${normal}</g>${layerUse(
+    "pm-scared",
+    scared.initial,
+    scared.anim,
+    CELL,
+  )}<g class="pmGhostEyes">${eyes}</g></g>`;
+};
+
+const rotateTrack = (pts: PacPoint[], total: number, duration: number) => {
+  const values: string[] = [];
+  const times: number[] = [];
+  let prev: number | null = null;
+  for (const p of pts) {
+    if (prev !== null && p.angle === prev) continue;
+    if (prev === null) {
+      prev = p.angle;
+      values.push(fmt(p.angle, 1));
+      times.push(0);
+      continue;
+    }
+    values.push(fmt(p.angle, 1));
+    times.push(p.frame / Math.max(1, total));
+    prev = p.angle;
+  }
+  if (values.length < 2) return "";
+  if (times[times.length - 1]! < 1) {
+    values.push(values[values.length - 1]!);
+    times.push(1);
+  }
+  return `<animateTransform attributeName="transform" type="rotate" calcMode="discrete" values="${values.join(
+    ";",
+  )}" keyTimes="${times
+    .map((t) => fmt(t, 5))
+    .join(";")}" dur="${fmt(duration, 2)}s" repeatCount="indefinite"/>`;
+};
+
+const pacMarkup = (
+  sim: PacmanSim,
+  total: number,
+  duration: number,
+  gridTop: number,
+) => {
+  const pts = sim.pac;
+  const first = pts[0]!;
+  const x0 = cellCenterX(first.x);
+  const y0 = cellCenterY(first.y, gridTop);
+  const translate = trackTranslate(pts, total, duration, gridTop);
+  const rotate = rotateTrack(pts, total, duration);
+
+  const fillInit = FILL_COLOR[pts[0]!.fill];
+  const fillStops: { frame: number; value: string }[] = [];
+  let prevFill = pts[0]!.fill;
+  for (let i = 1; i < pts.length; i++) {
+    const f = pts[i]!.fill;
+    if (f === prevFill) continue;
+    fillStops.push({ frame: pts[i]!.frame, value: FILL_COLOR[f] });
+    prevFill = f;
+  }
+  const fillAnim = stateAnim("fill", fillInit, fillStops, total, duration);
+
+  const r = 9;
+  const point = (deg: number) => {
+    const rad = (deg * Math.PI) / 180;
+    return `${fmt(Math.cos(rad) * r, 2)} ${fmt(Math.sin(rad) * r, 2)}`;
+  };
+  const mouthPath = (halfDeg: number) =>
+    `M0 0 L${point(halfDeg)} A${r} ${r} 0 1 1 ${point(-halfDeg)} Z`;
+  const closed = mouthPath(2);
+  const open = mouthPath(34);
+
+  return `<g transform="translate(${fmt(x0, 1)},${fmt(y0, 1)})">${translate}<g class="pmPacRot" transform="rotate(${fmt(
+    first.angle,
+    1,
+  )})">${rotate}<path class="pmPac" d="${closed}" fill="${fillInit}">${fillAnim}<animate attributeName="d" calcMode="linear" values="${closed};${open};${closed}" dur="${MOUTH_SEC}s" repeatCount="indefinite"/></path></g></g>`;
+};
+
+const cellLayer = (
+  board: ReturnType<typeof boardOf>,
+  theme: Theme,
+  eatenAt: Map<string, number>,
+  total: number,
+  duration: number,
+  gridTop: number,
+  side: "light" | "dark",
+) => {
+  const dots = theme.dots;
+  const empty = dots[0] ?? theme.bg;
+  const cells = board.points
+    .map((p) => {
+      const x = p.x * PITCH;
+      const y = gridTop + p.y * PITCH;
+      const level = Math.max(0, Math.min(4, p.level));
+      const base = dots[level] ?? empty;
+      const eaten = eatenAt.get(`${p.x}:${p.y}`);
+      if (eaten === undefined) {
+        return `<rect class="pmCell" x="${x}" y="${y}" width="${CELL}" height="${CELL}" rx="5" fill="${base}"/>`;
+      }
+      const t = Math.max(0, Math.min(1, eaten / Math.max(1, total)));
+      return `<rect class="pmCell" x="${x}" y="${y}" width="${CELL}" height="${CELL}" rx="5" fill="${base}"><animate attributeName="fill" calcMode="discrete" values="${base};${empty};${empty}" keyTimes="0;${fmt(
+        t,
+        5,
+      )};1" dur="${fmt(duration, 2)}s" repeatCount="indefinite"/></rect>`;
+    })
+    .join("");
+  return `<g class="pmCells pmCells-${side}">${cells}</g>`;
 };
 
 const pacmanSvg = (
@@ -138,124 +342,43 @@ const pacmanSvg = (
   const total = sim.totalFrames;
   const duration = timelineSeconds(options, total, 200);
   const gridTop = GRID_TOP;
-  const height = gridTop + board.h * PITCH - GAP + 14;
+  const height = gridTop + board.h * PITCH - 2 + 14;
+  const { light, dark, isDarkOnly } = themesOf(options);
+  const eatenAt = new Map<string, number>();
+  for (const e of sim.eaten) eatenAt.set(`${e.x}:${e.y}`, e.frame);
+
   const css = [
-    `.pmWall{fill:var(--wall)}`,
-    `.pmPower{fill:none;stroke:#f59e0b;stroke-width:2}`,
-    `.pmPop{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:700;fill:#fbbf24;stroke:#78350f;stroke-width:.4;paint-order:stroke}`,
+    ".g{opacity:0}",
+    ".pmCells-light{display:block}.pmCells-dark{display:none}",
+    isDarkOnly
+      ? ".pmCells-light{display:none}.pmCells-dark{display:block}"
+      : "@media (prefers-color-scheme:dark){.pmCells-light{display:none}.pmCells-dark{display:block}}",
+    ".pmCell{shape-rendering:geometricPrecision}",
+    ".pmWall{fill:var(--wall);shape-rendering:crispEdges}",
+    ".pmSprite{shape-rendering:crispEdges}",
   ];
-  const defs = [
-    ...PAC_SYMBOLS,
-    ...sim.ghosts.flatMap((g, i) => [
-      ghostSymbol(`pm-g${i}-0`, g.color, 0),
-      ghostSymbol(`pm-g${i}-1`, g.color, 1),
-      ghostSymbol(`pm-b${i}-0`, "#2b4cff", 0, true),
-      ghostSymbol(`pm-b${i}-1`, "#2b4cff", 1, true),
-    ]),
-  ].join("");
 
-  const body: string[] = [];
-  body.push(...mazeRects(board.w, board.h, gridTop));
-
-  // 吃掉的豆子格：到帧后用空白色盖住。
-  sim.eaten.forEach((e) => {
-    body.push(coverCell(e.x, e.y, e.frame, total, duration, gridTop));
-  });
-
-  // 能量豆：外圈脉冲，被吃掉时隐藏。
-  for (const p of board.points) {
-    if (p.level < 4) continue;
-    const eaten = sim.eaten.find((e) => e.x === p.x && e.y === p.y && e.power);
-    const cx = fmt(cellCenterX(p.x), 1);
-    const cy = fmt(cellCenterY(p.y, gridTop), 1);
-    const hide = eaten
-      ? toggleAnim(
-          "opacity",
-          "1",
-          [{ frame: eaten.frame, value: "0" }],
-          total,
-          duration,
-        )
-      : "";
-    body.push(
-      `<g opacity="1">${hide}<circle class="pmPower" cx="${cx}" cy="${cy}" r="8.4"><animate attributeName="opacity" values=".2;1;.2" dur=".9s" repeatCount="indefinite"/></circle></g>`,
-    );
-  }
-
-  // 吃豆人：位移 + 转向 + 张嘴两帧。
-  const pac0 = sim.pac[0];
-  const pacX0 = fmt(cellCenterX(pac0.x), 1);
-  const pacY0 = fmt(cellCenterY(pac0.y, gridTop), 1);
-  const pacAngles = new Map<number, number>();
-  for (const p of sim.pac) pacAngles.set(p.frame, p.angle);
-  body.push(
-    `<g transform="translate(${pacX0},${pacY0})">${translateAnim(
-      sim.pac,
-      total,
-      duration,
-      gridTop,
-    )}<g transform="rotate(${fmt(pac0.angle, 1)})">${rotateAnim(
-      pacAngles,
-      sim.pac,
-      total,
-      duration,
-    )}${spriteFrames(["pm-pac-0", "pm-pac-1"], 0.32)}</g></g>`,
-  );
-
-  // 四只幽灵：各自追踪轨道、两帧飘动、能量期变蓝、被吃暂隐。
-  sim.ghosts.forEach((g, i) => {
-    const first = g.points[0];
-    const gx = fmt(cellCenterX(first.x), 1);
-    const gy = fmt(cellCenterY(first.y, gridTop), 1);
-    const deadStops = g.dead.flatMap((w) => [
-      { frame: w.start, value: "0" },
-      { frame: w.end, value: "1" },
-    ]);
-    const deadWrap = deadStops.length
-      ? stateAnim("opacity", "1", deadStops, total, duration)
-      : "";
-    const blueStops = sim.powerWindows.flatMap((w) => [
-      { frame: w.start, value: "1" },
-      { frame: w.end, value: "0" },
-    ]);
-    const blueWrap = blueStops.length
-      ? stateAnim("opacity", "0", blueStops, total, duration)
-      : "";
-    body.push(
-      `<g transform="translate(${gx},${gy})">${translateAnim(
-        g.points,
-        total,
-        duration,
-        gridTop,
-      )}<g opacity="1">${deadWrap}<g opacity="1">${spriteFrames(
-        [`pm-g${i}-0`, `pm-g${i}-1`],
-        0.42,
-      )}</g><g opacity="0">${blueWrap}${spriteFrames(
-        [`pm-b${i}-0`, `pm-b${i}-1`],
-        0.26,
-      )}</g></g></g>`,
-    );
-  });
-
-  // 能量豆 / 吃幽灵的短时飘字。
-  sim.scoreEvents
-    .filter((e) => e.label !== "+10")
-    .slice(0, 16)
-    .forEach((e) => {
-      const start = Math.max(1, e.frame);
-      const end = Math.min(total - 0.01, start + 10);
-      body.push(
-        `<text class="pmPop" x="${fmt(cellCenterX(e.x), 1)}" y="${fmt(
-          cellCenterY(e.y, gridTop) - 8,
+  const walls = pacmanWallsAt(gridTop)
+    .map(
+      (w) =>
+        `<rect class="pmWall" x="${fmt(w.x, 1)}" y="${fmt(
+          w.y,
           1,
-        )}" text-anchor="middle" opacity="0">${e.label}${blinkVisible(
-          start,
-          end,
-          total,
-          duration,
-        )}</text>`,
-      );
-    });
+        )}" width="${fmt(w.width, 1)}" height="${fmt(w.height, 1)}"/>`,
+    )
+    .join("");
+
+  const ghosts = sim.ghosts
+    .map((g, i) => ghostMarkup(i, g, total, duration, gridTop))
+    .join("");
+
+  const body = [
+    cellLayer(board, dark, eatenAt, total, duration, gridTop, "dark"),
+    cellLayer(board, light, eatenAt, total, duration, gridTop, "light"),
+    `<g class="pmWalls">${walls}</g>`,
+    `<g class="pmGhosts">${ghosts}</g>`,
+    pacMarkup(sim, total, duration, gridTop),
+  ];
 
   return buildSmilSvg({
     context,
@@ -264,15 +387,9 @@ const pacmanSvg = (
     height,
     gridTop,
     css,
-    defs,
+    defs: defsOf(),
+    backdrop: "",
     body,
-    cellDecorator: (p) =>
-      p.level > 0
-        ? `<animate attributeName="opacity" values="1;.86;1" dur="2.4s" begin="${fmt(
-            ((p.x * 7 + p.y) % 12) * 0.13,
-            2,
-          )}s" repeatCount="indefinite"/>`
-        : "",
   });
 };
 
