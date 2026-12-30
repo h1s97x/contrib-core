@@ -29,15 +29,19 @@ const kt = (v: number) => fmt(Math.max(0, Math.min(1, v)), 4);
 export const frameKeyTime = (frame: number, total: number) =>
   Math.max(0, Math.min(1, frame / Math.max(1, total)));
 
-/** 根据 options 与帧数换算 SMIL 总时长（秒），并尊重调用方的步长配置。 */
+/**
+ * 根据帧数换算 SMIL 总时长（秒）。各玩法的 msPerFrame 按参考项目节奏标定
+ * （一格动作/一帧事件的真实毫秒数）；stepDurationMs 以 100ms 为 1x，
+ * 其它配置按比例整体加减速，便于调用方统一调速。
+ */
 export const timelineSeconds = (
   options: RenderOptions,
   totalFrames: number,
   msPerFrame: number,
 ) => {
-  const step = Math.max(50, options.animationOptions.stepDurationMs);
-  const ms = Math.max(step, msPerFrame) * Math.max(1, totalFrames);
-  return Math.max(1, ms / 1000);
+  const scale = Math.max(50, options.animationOptions.stepDurationMs) / 100;
+  const frameMs = Math.max(50, msPerFrame * scale);
+  return Math.max(1, (frameMs * Math.max(1, totalFrames)) / 1000);
 };
 
 export type StateStop = { frame: number; value: string };
