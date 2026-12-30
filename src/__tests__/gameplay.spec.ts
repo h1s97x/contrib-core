@@ -75,7 +75,12 @@ for (const name of [
     if (smilGames.has(name)) {
       expect(svg).toContain(`width="${grid.width * 22}"`);
       expect(svg).toContain("<animate");
-      expect(svg).toContain('attributeName="transform"');
+      // 参考玩法的方块只做离散填色变化，其余街机玩法用 transform 轨道。
+      expect(svg).toContain(
+        name === "tetris"
+          ? 'attributeName="fill"'
+          : 'attributeName="transform"',
+      );
       const durations = [...svg.matchAll(/dur="([0-9.]+)s"/g)].map((m) =>
         Number(m[1]),
       );
