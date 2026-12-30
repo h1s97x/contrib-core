@@ -24,7 +24,7 @@ const snakeSvg = (
   const total = sim.totalFrames;
   const dur = durationMs(options, total);
   const css: string[] = [
-    `.cv{fill:var(--g0)}`,
+    `.cv{fill:var(--g0);opacity:0}`,
     `.snFrame{fill:none;stroke:#22d3ee;stroke-width:1.3;stroke-dasharray:1 5;stroke-linecap:round;opacity:.55}`,
     `.snHud{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;font-weight:700;letter-spacing:1px}`,
     `.snScore{fill:#0e7490}`,
@@ -94,10 +94,10 @@ const snakeSvg = (
         seenFrame.has(p.frame) ? false : (seenFrame.add(p.frame), true),
       )
       .filter((p) => p.frame > 0)
-      .map((p) => ({ frame: p.frame, style: styleAt(p) }));
+      .map((p) => ({ frame: p.frame, style: `transform:${styleAt(p)}` }));
     const trackId = `snT${i}`;
     css.push(
-      motionKeyframes(trackId, total, initial, stops),
+      motionKeyframes(trackId, total, `transform:${initial}`, stops),
       animationRule(trackId, dur),
     );
     const t = segCount > 1 ? i / (segCount - 1) : 0;
@@ -128,7 +128,7 @@ const snakeSvg = (
         ),
       );
       body.push(
-        `<g class="${trackId}" style="transform:${initial}"><g class="${opId}">${inner}</g></g>`,
+        `<g class="${trackId}" style="transform:${initial}"><g class="${opId}" style="opacity:0">${inner}</g></g>`,
       );
     } else {
       body.push(
@@ -145,7 +145,7 @@ const snakeSvg = (
       .filter((p) => p.frame > first.frame)
       .map((p) => ({
         frame: p.frame,
-        style: `translate(${center(sizeCell, p.x).toFixed(1)}px,${center(sizeCell, p.y).toFixed(1)}px)`,
+        style: `transform:translate(${center(sizeCell, p.x).toFixed(1)}px,${center(sizeCell, p.y).toFixed(1)}px)`,
       }));
     const trackId = "snDgT";
     const opId = "snDgO";
@@ -154,12 +154,12 @@ const snakeSvg = (
       { frame: Math.min(total, w.end + 1), style: "opacity:0" },
     ]);
     css.push(
-      motionKeyframes(trackId, total, initial, stops),
+      motionKeyframes(trackId, total, `transform:${initial}`, stops),
       animationRule(trackId, dur),
       ...stateKeyframes(opId, total, "opacity:0", opStops, options),
     );
     body.push(
-      `<g class="${opId}"><g class="${trackId}" style="transform:${initial}"><circle class="snDigest" r="4.6"/></g></g>`,
+      `<g class="${opId}" style="opacity:0"><g class="${trackId}" style="transform:${initial}"><circle class="snDigest" r="4.6"/></g></g>`,
     );
   }
 
@@ -205,7 +205,7 @@ const snakeSvg = (
       );
     }
     body.push(
-      `<text class="snHud snScore ${id}" x="4" y="-9">SCORE ${String(s.score).padStart(6, "0")}</text>`,
+      `<text class="snHud snScore ${id}" style="opacity:${i === 0 ? 1 : 0}" x="4" y="-9">SCORE ${String(s.score).padStart(6, "0")}</text>`,
     );
   });
   body.push(
@@ -233,7 +233,7 @@ const snakeSvg = (
         ),
       );
       body.push(
-        `<text class="snPop ${id}" x="${center(sizeCell, e.x).toFixed(1)}" y="${(e.y * sizeCell - 1).toFixed(1)}" text-anchor="middle">${e.label}</text>`,
+        `<text class="snPop ${id}" style="opacity:0" x="${center(sizeCell, e.x).toFixed(1)}" y="${(e.y * sizeCell - 1).toFixed(1)}" text-anchor="middle">${e.label}</text>`,
       );
     });
 

@@ -23,7 +23,7 @@ const pacSvg = (
   const total = sim.totalFrames;
   const dur = durationMs(options, total);
   const css: string[] = [
-    `.cv{fill:var(--g0)}`,
+    `.cv{fill:var(--g0);opacity:0}`,
     `.pmFrame{fill:none;stroke:#3b82f6;stroke-width:1.4;stroke-dasharray:3 4;opacity:.55}`,
     `.pmHud{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;font-weight:700;letter-spacing:1px}`,
     `.pmScore{fill:#f59e0b}`,
@@ -84,7 +84,7 @@ const pacSvg = (
       );
     }
     body.push(
-      `<g${eatenAt ? ` class="${id}"` : ""}><circle class="pmPellet" cx="${center(sizeCell, p.x).toFixed(1)}" cy="${center(sizeCell, p.y).toFixed(1)}" r="5.4" fill="none"/></g>`,
+      `<g${eatenAt ? ` class="${id}" style="opacity:1"` : ""}><circle class="pmPellet" cx="${center(sizeCell, p.x).toFixed(1)}" cy="${center(sizeCell, p.y).toFixed(1)}" r="5.4" fill="none"/></g>`,
     );
   });
 
@@ -94,13 +94,13 @@ const pacSvg = (
   for (const p of sim.pac)
     pacByFrame.set(
       p.frame,
-      `translate(${center(sizeCell, p.x).toFixed(1)}px,${center(sizeCell, p.y).toFixed(1)}px) rotate(${p.angle.toFixed(1)}deg)`,
+      `transform:translate(${center(sizeCell, p.x).toFixed(1)}px,${center(sizeCell, p.y).toFixed(1)}px) rotate(${p.angle.toFixed(1)}deg)`,
     );
   const pacStops = Array.from(pacByFrame.entries())
     .filter(([frame]) => frame > 0)
     .map(([frame, style]) => ({ frame, style }));
   css.push(
-    keyframes("pmPacTrack", total, pacInitial, pacStops),
+    keyframes("pmPacTrack", total, `transform:${pacInitial}`, pacStops),
     animationRule("pmPacTrack", dur),
   );
   body.push(
@@ -114,14 +114,14 @@ const pacSvg = (
     for (const p of g.points)
       byFrame.set(
         p.frame,
-        `translate(${center(sizeCell, p.x).toFixed(1)}px,${center(sizeCell, p.y).toFixed(1)}px)`,
+        `transform:translate(${center(sizeCell, p.x).toFixed(1)}px,${center(sizeCell, p.y).toFixed(1)}px)`,
       );
     const stops = Array.from(byFrame.entries())
       .filter(([frame]) => frame > 0)
       .map(([frame, style]) => ({ frame, style }));
     const trackId = `pmGT${i}`;
     css.push(
-      keyframes(trackId, total, initial, stops),
+      keyframes(trackId, total, `transform:${initial}`, stops),
       animationRule(trackId, dur),
     );
 
@@ -156,7 +156,7 @@ const pacSvg = (
     }
 
     body.push(
-      `<g class="${trackId}" style="transform:${initial}"><g class="pmGhostWrap${opacityClass}"><path class="pmGhostBody ${fillId}" fill="${g.color}" d="M-5.8 5.6V-1C-5.8 -6.2 5.8 -6.2 5.8 -1V5.6L3.4 3.6L1.1 5.6L-1.1 3.6L-3.4 5.6Z"/><ellipse class="pmGhostEye" cx="-2.1" cy="-1.5" rx="1.9" ry="2.6"/><ellipse class="pmGhostEye" cx="2.1" cy="-1.5" rx="1.9" ry="2.6"/><circle class="pmGhostPupil" cx="-1.7" cy="-1.2" r=".95"/><circle class="pmGhostPupil" cx="2.5" cy="-1.2" r=".95"/></g></g>`,
+      `<g class="${trackId}" style="transform:${initial}"><g class="pmGhostWrap${opacityClass}" style="opacity:1"><path class="pmGhostBody ${fillId}" fill="${g.color}" d="M-5.8 5.6V-1C-5.8 -6.2 5.8 -6.2 5.8 -1V5.6L3.4 3.6L1.1 5.6L-1.1 3.6L-3.4 5.6Z"/><ellipse class="pmGhostEye" cx="-2.1" cy="-1.5" rx="1.9" ry="2.6"/><ellipse class="pmGhostEye" cx="2.1" cy="-1.5" rx="1.9" ry="2.6"/><circle class="pmGhostPupil" cx="-1.7" cy="-1.2" r=".95"/><circle class="pmGhostPupil" cx="2.5" cy="-1.2" r=".95"/></g></g>`,
     );
   });
 
@@ -190,7 +190,7 @@ const pacSvg = (
       css.push(...stateKeyframes(id, total, "opacity:0", stops, options));
     }
     body.push(
-      `<text class="pmHud pmScore ${id}" x="4" y="-9">SCORE ${String(s.score).padStart(6, "0")}</text>`,
+      `<text class="pmHud pmScore ${id}" style="opacity:${i === 0 ? 1 : 0}" x="4" y="-9">SCORE ${String(s.score).padStart(6, "0")}</text>`,
     );
   });
   body.push(
@@ -216,7 +216,7 @@ const pacSvg = (
       ),
     );
     body.push(
-      `<text class="pmPop ${id}" x="${center(sizeCell, e.x).toFixed(1)}" y="${(e.y * sizeCell - 1).toFixed(1)}" text-anchor="middle">${e.label}</text>`,
+      `<text class="pmPop ${id}" style="opacity:0" x="${center(sizeCell, e.x).toFixed(1)}" y="${(e.y * sizeCell - 1).toFixed(1)}" text-anchor="middle">${e.label}</text>`,
     );
   });
 
