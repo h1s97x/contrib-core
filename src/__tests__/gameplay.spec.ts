@@ -51,6 +51,8 @@ const smilGames = new Set([
   "tetris",
   "galaga",
   "minesweeper",
+  "puzzle-bobble",
+  "bomberman",
 ]);
 
 for (const name of [

@@ -131,6 +131,40 @@ export const translateAnim = (
     .join(";")}" dur="${sec(durationSec)}" repeatCount="indefinite"/>`;
 };
 
+/** 逐帧位移轨道（像素坐标版）：输入像素点，输出 translate 的 animateTransform。 */
+export const pixelTranslateAnim = (
+  points: { frame: number; x: number; y: number }[],
+  total: number,
+  durationSec: number,
+) => {
+  if (!points.length) return "";
+  const ordered = [...points]
+    .map((p) => ({
+      frame: Math.max(0, Math.min(total, p.frame)),
+      x: p.x,
+      y: p.y,
+    }))
+    .sort((a, b) => a.frame - b.frame);
+  const values: string[] = [];
+  const times: number[] = [];
+  for (const p of ordered) {
+    const t = frameKeyTime(p.frame, total);
+    const value = `${fmt(p.x, 1)},${fmt(p.y, 1)}`;
+    if (times.length && Math.abs(times[times.length - 1] - t) < 1e-6) {
+      values[values.length - 1] = value;
+      continue;
+    }
+    values.push(value);
+    times.push(t);
+  }
+  if (values.length < 2 || values.every((v) => v === values[0])) return "";
+  return `<animateTransform attributeName="transform" type="translate" calcMode="linear" values="${values.join(
+    ";",
+  )}" keyTimes="${times
+    .map(kt)
+    .join(";")}" dur="${sec(durationSec)}" repeatCount="indefinite"/>`;
+};
+
 /** 旋转轨道（角度制，输入帧 → 角度）。 */
 export const rotateAnim = (
   angles: Map<number, number>,
@@ -169,6 +203,7 @@ export const frameCycleAnim = (
   frameCount: number,
   index: number,
   cycleSec: number,
+  beginSec = 0,
 ) => {
   if (frameCount <= 1) return "";
   const values = Array.from({ length: frameCount }, (_, i) =>
@@ -177,15 +212,21 @@ export const frameCycleAnim = (
   const times = Array.from({ length: frameCount }, (_, i) =>
     kt(i / frameCount),
   );
+  const begin = beginSec > 0 ? ` begin="${fmt(beginSec, 3)}s"` : "";
   return `<animate attributeName="opacity" calcMode="discrete" values="${values.join(
     ";",
   )}" keyTimes="${times.join(
     ";",
-  )}" dur="${sec(cycleSec)}" repeatCount="indefinite"/>`;
+  )}" dur="${sec(cycleSec)}"${begin} repeatCount="indefinite"/>`;
 };
 
-/** 多帧精灵：symbol id 列表 → 20px 级 use 组合。 */
-export const spriteFrames = (ids: string[], cycleSec: number, size = CELL) =>
+/** 多帧精灵：symbol id 列表 → 20px 级 use 组合；beginSec 可把循环相位对齐到时间线。 */
+export const spriteFrames = (
+  ids: string[],
+  cycleSec: number,
+  size = CELL,
+  beginSec = 0,
+) =>
   ids
     .map(
       (id, i) =>
@@ -194,7 +235,7 @@ export const spriteFrames = (ids: string[], cycleSec: number, size = CELL) =>
           1,
         )}" y="${fmt(-size / 2, 1)}" opacity="${
           i === 0 ? 1 : 0
-        }">${frameCycleAnim(ids.length, i, cycleSec)}</use>`,
+        }">${frameCycleAnim(ids.length, i, cycleSec, beginSec)}</use>`,
     )
     .join("");
 
