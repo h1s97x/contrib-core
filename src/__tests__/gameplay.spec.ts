@@ -43,14 +43,7 @@ it("registers every game as a renderer", () => {
   }
 });
 
-const legacyGames = [
-  "breakout",
-  "galaga",
-  "puzzle-bobble",
-  "bomberman",
-  "minesweeper",
-  "tetris",
-];
+const legacyGames = ["galaga", "puzzle-bobble", "bomberman", "minesweeper"];
 
 for (const name of legacyGames)
   it(`renders ${name} with a complete first frame and bounded animation`, () => {
@@ -66,15 +59,16 @@ for (const name of legacyGames)
     expect(svg.length).toBeLessThan(120_000);
   });
 
-for (const name of ["pacman", "snake"])
+for (const name of ["pacman", "snake", "breakout", "tetris"])
   it(`renders ${name} with a dedicated arcade renderer under 200KB`, () => {
     const svg = render(name);
     expect(svg).toContain("<svg");
     expect(svg).toContain(`${name} arcade`);
     expect(svg).toContain("rules and renderer independently implemented");
-    expect((svg.match(/class="g l\d/g) ?? []).length).toBe(cells.length);
+    expect((svg.match(/class="g l\d"/g) ?? []).length).toBe(cells.length);
     expect(svg).toContain("prefers-color-scheme");
     expect(svg).toContain("prefers-reduced-motion");
+    expect(svg).toContain("transform:translate");
     expect(svg).not.toContain("@keyframes e0");
     expect(svg.length).toBeLessThan(200_000);
   });

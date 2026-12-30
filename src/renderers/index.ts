@@ -5,8 +5,10 @@ import { snake4 } from "../snake";
 import type { Cell } from "../sources";
 import type { Grid, Snake } from "../types";
 import { createGameRenderer, gameplayFactories } from "./gameplay";
+import { breakoutRenderer } from "./games/breakout/renderer";
 import { pacmanRenderer } from "./games/pacman/renderer";
 import { arcadeSnakeRenderer } from "./games/snake/renderer";
+import { tetrisRenderer } from "./games/tetris/renderer";
 import { mosaicRenderer } from "./mosaic";
 import type { RenderContext, Renderer } from "./types";
 
@@ -14,7 +16,7 @@ export const renderers = {
   snake: arcadeSnakeRenderer,
   mosaic: mosaicRenderer,
   pacman: pacmanRenderer,
-  breakout: createGameRenderer("breakout", gameplayFactories.breakout),
+  breakout: breakoutRenderer,
   galaga: createGameRenderer("galaga", gameplayFactories.galaga),
   "puzzle-bobble": createGameRenderer(
     "puzzle-bobble",
@@ -22,7 +24,7 @@ export const renderers = {
   ),
   bomberman: createGameRenderer("bomberman", gameplayFactories.bomberman),
   minesweeper: createGameRenderer("minesweeper", gameplayFactories.minesweeper),
-  tetris: createGameRenderer("tetris", gameplayFactories.tetris),
+  tetris: tetrisRenderer,
 } satisfies Record<string, Renderer>;
 
 export type RendererName = keyof typeof renderers;
@@ -73,6 +75,8 @@ export { createGameRenderer, gameplayFactories } from "./gameplay";
 export { mosaicRenderer };
 export { pacmanRenderer };
 export { arcadeSnakeRenderer };
+export { breakoutRenderer };
+export { tetrisRenderer };
 export type {
   AnimationOptions,
   RenderContext,

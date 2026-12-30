@@ -1,7 +1,13 @@
 import { expect, it } from "bun:test";
 import { boardOf } from "../renderers/games/shared";
+import { simulateBreakout } from "../renderers/games/breakout/core";
+import { breakoutRenderer } from "../renderers/games/breakout/renderer";
 import { simulatePacman } from "../renderers/games/pacman/core";
 import { simulateSnake } from "../renderers/games/snake/core";
+import { simulateTetris } from "../renderers/games/tetris/core";
+import { tetrisRenderer } from "../renderers/games/tetris/renderer";
+import { parseEntry } from "../outputsOptions";
+import { createRenderContext } from "../renderers";
 import type { Cell } from "../sources";
 import { cellsToGrid } from "../cellsToGrid";
 
@@ -84,4 +90,96 @@ it("simulates pacman with pellets, power windows and ghost deaths", () => {
   expect(
     sim.eaten.every((e) => e.frame >= 1 && e.frame < sim.totalFrames),
   ).toBe(true);
+});
+
+it("simulates breakout with multi-hit bricks, paddle bounces and scoring", () => {
+  const board = demoBoard();
+  const sim = simulateBreakout(board);
+  expect(JSON.stringify(simulateBreakout(board))).toBe(JSON.stringify(sim));
+
+  const initialBricks = board.points.filter((p) => p.level > 0).length;
+  expect(sim.brickCount).toBe(initialBricks);
+  expect(sim.bricksLeft).toBeLessThanOrEqual(initialBricks);
+  expect(sim.hits.length).toBe(sim.hitsCount);
+  expect(sim.scoreEvents.length).toBe(sim.hits.length);
+  expect(sim.score).toBe(sim.hits.reduce((n, hit) => n + hit.points, 0));
+  const cleared = sim.hits.filter((hit) => hit.to === 0).length;
+  expect(sim.bricksLeft).toBe(initialBricks - cleared);
+  expect(sim.hits.every((hit) => hit.to === Math.max(0, hit.from - 1))).toBe(
+    true,
+  );
+  expect(sim.hits.every((hit) => hit.points === 10 * hit.from)).toBe(true);
+  expect(sim.hits.some((hit) => hit.to > 0)).toBe(true);
+  const frames = sim.hits.map((hit) => hit.frame);
+  expect([...frames].sort((a, b) => a - b)).toEqual(frames);
+  expect(sim.ball.length).toBe(sim.paddle.length);
+  expect(sim.ball[sim.ball.length - 1].frame).toBe(sim.totalFrames);
+  expect(sim.totalFrames).toBeLessThanOrEqual(160);
+  expect(sim.ball.every((p) => p.x >= 0 && p.x <= board.w)).toBe(true);
+});
+
+it("simulates tetris with falling pieces, clears and scoring", () => {
+  const board = demoBoard();
+  const sim = simulateTetris(board);
+  expect(JSON.stringify(simulateTetris(board))).toBe(JSON.stringify(sim));
+
+  expect(sim.pieces.length).toBe(sim.pieceCount);
+  expect(sim.pieces.length).toBeGreaterThan(1);
+  expect(sim.clearEvents.length).toBeGreaterThan(0);
+  expect(sim.clearedContributions).toBeGreaterThan(0);
+  const cleared = sim.clearEvents.reduce(
+    (n, e) => n + e.cells.filter((c) => c.kind === "contribution").length,
+    0,
+  );
+  expect(cleared).toBe(sim.clearedContributions);
+  const last = sim.scoreEvents[sim.scoreEvents.length - 1];
+  expect(sim.score).toBe(last.score);
+  expect(sim.score).toBe(sim.clearEvents.reduce((n, e) => n + e.points, 0));
+  for (const e of sim.clearEvents) {
+    expect(e.runs.length).toBeGreaterThan(0);
+    for (const run of e.runs)
+      expect(run.to - run.from + 1).toBeGreaterThanOrEqual(5);
+    expect(e.frame).toBeLessThan(sim.totalFrames);
+  }
+  for (const piece of sim.pieces) {
+    expect(piece.tracks.length).toBe(4);
+    expect(piece.landFrame).toBeGreaterThanOrEqual(piece.spawnFrame);
+    for (const track of piece.tracks) {
+      expect(track.length).toBeGreaterThan(0);
+      expect(track[track.length - 1].frame).toBeLessThanOrEqual(
+        sim.totalFrames,
+      );
+    }
+  }
+  expect(sim.fadeStart).toBeLessThanOrEqual(sim.totalFrames);
+  expect(sim.totalFrames).toBeLessThanOrEqual(142);
+});
+
+it("renders breakout and tetris with their dedicated arcade layers", () => {
+  const cells: Cell[] = [];
+  let seed = 99;
+  for (let x = 0; x < 53; x++)
+    for (let y = 0; y < 7; y++) {
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      const level = seed % 5;
+      cells.push({ x, y, date: "", count: level, level });
+    }
+  const grid = cellsToGrid(cells);
+  const options = {
+    drawOptions: parseEntry("out.svg?game=breakout")!.drawOptions,
+    animationOptions: { stepDurationMs: 100 },
+    paletteName: "github-light",
+  };
+  for (const [name, marker, renderer] of [
+    ["breakout", "bkBallT", breakoutRenderer],
+    ["tetris", "ttFrame", tetrisRenderer],
+  ] as const) {
+    const svg = renderer.createSvg(createRenderContext(grid, cells), options);
+    expect(svg).toContain(`${name} arcade`);
+    expect(svg).toContain(marker);
+    expect(svg).toContain("prefers-reduced-motion");
+    expect(svg.length).toBeLessThan(200_000);
+    const again = renderer.createSvg(createRenderContext(grid, cells), options);
+    expect(again).toBe(svg);
+  }
 });
