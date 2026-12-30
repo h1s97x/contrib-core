@@ -1,20 +1,26 @@
 import type { RenderContext, RenderOptions, Renderer } from "../../types";
-import { boardOf } from "../shared";
+import { boardOf, themesOf } from "../shared";
 import {
+  CELL,
   GRID_TOP,
   PITCH,
-  blinkVisible,
   buildSmilSvg,
   cellCenterX,
   cellCenterY,
   fmt,
+  pixelTranslateAnim,
+  stateAnim,
   timelineSeconds,
-  toggleAnim,
-  translateAnim,
 } from "../smil";
-import { simulateMinesweeper } from "./core";
+import {
+  MS_MS_PER_FRAME,
+  simulateMinesweeper,
+  type MinesweeperExplosion,
+  type MinesweeperSim,
+} from "./core";
 
-const NUM_COLORS = [
+/** 经典扫雷数字配色：浅色主题用深色系，深色主题换成同色相亮色保证可读。 */
+const NUM_LIGHT = [
   "",
   "#1f4acc",
   "#1b7f37",
@@ -25,176 +31,272 @@ const NUM_COLORS = [
   "#111111",
   "#495057",
 ];
+const NUM_DARK = [
+  "",
+  "#6ea8ff",
+  "#3fb950",
+  "#ff7b72",
+  "#c297ff",
+  "#ff9da4",
+  "#39c5cf",
+  "#f0f6fc",
+  "#adbac7",
+];
 
-const FLAG_SYMBOL = `<symbol id="ms-flag" viewBox="0 0 20 20"><rect x="6" y="3" width="2" height="13" fill="#111827"/><rect x="4.5" y="15" width="6" height="2" rx=".6" fill="#111827"/><path d="M8 3.5L15 5.8L8 8.2Z" fill="#e11d48" stroke="#7f1d1d" stroke-width=".6"/></symbol>`;
+const LIGHT_VARS =
+  "--msClosed:#ebedf0;--msOpen:#d7dde5;--msRed:#f28b82;--msLine:#000000;--msStem:#111111;--msFlag:#d94841;--msMine:#202124;--msCursorFill:#f7f7f7;--msCursorStroke:#111111";
+const DARK_VARS =
+  "--msClosed:#161b22;--msOpen:#2b3642;--msRed:#f28b82;--msLine:#ffffff;--msStem:#c9d1d9;--msFlag:#f0645c;--msMine:#e6edf3;--msCursorFill:#f7f7f7;--msCursorStroke:#111111";
 
-const MINE_SYMBOL = `<symbol id="ms-mine" viewBox="0 0 20 20"><g fill="#111827"><rect x="9" y="3" width="2" height="14"/><rect x="3" y="9" width="14" height="2"/><rect x="9" y="3" width="2" height="14" transform="rotate(45 10 10)"/><rect x="9" y="3" width="2" height="14" transform="rotate(-45 10 10)"/><circle cx="10" cy="10" r="4.4"/></g><rect x="8" y="7.2" width="2" height="2" fill="#f1f5f9"/></symbol>`;
+const keyOf = (x: number, y: number) => `${x}:${y}`;
 
-const POINTER_SYMBOL = `<symbol id="ms-pointer" viewBox="0 0 20 20"><path d="M4 2L4 16.5L8 13L10.7 18.6L13.2 17.4L10.6 12L15.6 12Z" fill="#fff" stroke="#0f172a" stroke-width="1.1" stroke-linejoin="round"/></symbol>`;
+const numRule = (palette: string[]) =>
+  palette
+    .map((color, n) => (n === 0 ? "" : `.msN${n}{fill:${color}}`))
+    .join("");
 
-const tileBase = (x: number, y: number) => {
-  const px = x * PITCH;
-  const py = GRID_TOP + y * PITCH;
-  return `<rect class="msTile" x="${px}" y="${py}" width="20" height="20" rx="3"/><rect class="msHi" x="${
-    px + 2.5
-  }" y="${py + 1.6}" width="15" height="1.6" rx=".8"/><rect class="msLo" x="${
-    px + 2.5
-  }" y="${py + 16.8}" width="15" height="1.6" rx=".8"/>`;
+const pxOf = (x: number) => x * PITCH;
+const pyOf = (y: number, gridTop: number) => gridTop + y * PITCH;
+
+const tileMarkup = (
+  x: number,
+  y: number,
+  gridTop: number,
+  cls: string,
+  opacity?: string,
+  anim = "",
+) =>
+  `<rect class="${cls}" x="${pxOf(x)}" y="${pyOf(
+    y,
+    gridTop,
+  )}" width="${CELL}" height="${CELL}" rx="3"${
+    opacity === undefined ? "" : ` opacity="${opacity}"`
+  }>${anim}</rect>`;
+
+const visibleFrom = (
+  frame: number,
+  total: number,
+  duration: number,
+  attr = "opacity",
+) => {
+  if (frame <= 0) return { initial: "1", anim: "" };
+  return {
+    initial: "0",
+    anim: stateAnim(attr, "0", [{ frame, value: "1" }], total, duration),
+  };
 };
+
+/** 离散 translate 轨道：用于踩雷时地雷图标的 4 帧抖动。 */
+const stepTranslate = (
+  stops: { frame: number; x: number; y: number }[],
+  total: number,
+  duration: number,
+) => {
+  const values = ["0 0"];
+  const times = [0];
+  for (const s of [...stops].sort((a, b) => a.frame - b.frame)) {
+    const frame = Math.max(0, Math.min(total, s.frame));
+    const value = `${fmt(s.x, 2)} ${fmt(s.y, 2)}`;
+    if (frame <= 0) {
+      values[0] = value;
+      continue;
+    }
+    if (s.frame >= total) continue;
+    if (values[values.length - 1] === value) continue;
+    values.push(value);
+    times.push(Math.max(0, Math.min(1, frame / Math.max(1, total))));
+  }
+  if (values.length < 2) return "";
+  return `<animateTransform attributeName="transform" type="translate" calcMode="discrete" values="${values.join(
+    ";",
+  )}" keyTimes="${times
+    .map((t) => fmt(t, 5))
+    .join(";")}" dur="${fmt(duration, 2)}s" repeatCount="indefinite"/>`;
+};
+
+const mineIcon = () =>
+  [
+    `<circle class="msMineDot" cx="10" cy="10" r="3.5"/>`,
+    `<line class="msMineLine" x1="10" y1="3.3" x2="10" y2="16.7"/>`,
+    `<line class="msMineLine" x1="3.3" y1="10" x2="16.7" y2="10"/>`,
+    `<line class="msMineLine" x1="5.2" y1="5.2" x2="14.8" y2="14.8"/>`,
+    `<line class="msMineLine" x1="5.2" y1="14.8" x2="14.8" y2="5.2"/>`,
+  ].join("");
 
 const minesweeperSvg = (
   context: RenderContext,
   options: RenderOptions,
   board: ReturnType<typeof boardOf>,
 ) => {
-  const sim = simulateMinesweeper(board);
+  const sim: MinesweeperSim = simulateMinesweeper(board);
   const total = sim.totalFrames;
-  const duration = timelineSeconds(options, total, 500);
+  const holdStart = sim.holdStart;
+  const duration = timelineSeconds(options, total, MS_MS_PER_FRAME);
   const gridTop = GRID_TOP;
   const height = gridTop + board.h * PITCH;
+  const { isDarkOnly } = themesOf(options);
+
   const css = [
-    // 贡献格在 DOM 中保留（计数用），但扫雷棋盘用经典灰格覆盖。
     ".g{opacity:0}",
-    // 配色对齐经典扫雷：未翻开浅灰、翻开略深、地雷红。
-    ".msTile{fill:#ebedf0;stroke:#000;stroke-opacity:.18}",
-    ".msHi{fill:#fff;opacity:.7}",
-    ".msLo{fill:#94a3b8;opacity:.35}",
-    ".msRevealed{fill:#d7dde5;stroke:#000;stroke-opacity:.18}",
-    ".msMineBg{fill:#f28b82;stroke:#d94841;stroke-opacity:.5}",
+    isDarkOnly
+      ? `:root{${DARK_VARS}}`
+      : `:root{${LIGHT_VARS}}\n@media (prefers-color-scheme:dark){:root{${DARK_VARS}}}`,
+    ".msTile,.msOpen,.msBoom{stroke:var(--msLine);stroke-opacity:.18}",
+    ".msTile{fill:var(--msClosed)}",
+    ".msOpen{fill:var(--msOpen)}",
+    ".msBoom{fill:var(--msRed)}",
     ".msNum{font-family:Verdana,Geneva,sans-serif;font-size:12px;font-weight:700}",
-    ".msRipple{fill:none;stroke:#f59e0b;stroke-width:1.6}",
-    ".msPop{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:700;fill:#d97706;stroke:var(--bg);stroke-width:.4;paint-order:stroke}",
+    ...numRule(isDarkOnly ? NUM_DARK : NUM_LIGHT)
+      .split(/(?=\.msN)/)
+      .filter(Boolean),
+    ...(isDarkOnly
+      ? []
+      : [
+          `@media (prefers-color-scheme:dark){${numRule(NUM_DARK)
+            .split(/(?=\.msN)/)
+            .filter(Boolean)
+            .join("")}}`,
+        ]),
+    ".msFlagLine{stroke:var(--msStem);fill:none}",
+    ".msFlagPoly{fill:var(--msFlag)}",
+    ".msMineDot{fill:var(--msMine)}",
+    ".msMineLine{stroke:var(--msMine);fill:none}",
+    ".msCursor{fill:var(--msCursorFill);stroke:var(--msCursorStroke);stroke-width:.8}",
   ];
-  const defs = [FLAG_SYMBOL, MINE_SYMBOL, POINTER_SYMBOL].join("");
-  const boardBody: string[] = [];
 
-  // 未翻开的经典灰格（含上下倒角高光/阴影）。
-  for (const p of board.points) boardBody.push(tileBase(p.x, p.y));
+  const tiles: string[] = [];
+  const opens: string[] = [];
+  const booms: string[] = [];
+  const numbers: string[] = [];
+  const flags: string[] = [];
+  const mines: string[] = [];
 
-  // 翻开的格子：同一帧的合并成一组，一次切换显隐。
-  const revealGroups = new Map<
-    number,
-    { x: number; y: number; frame: number; number: number }[]
-  >();
+  for (const p of board.points)
+    tiles.push(tileMarkup(p.x, p.y, gridTop, "msTile"));
+
   for (const r of sim.reveals) {
-    const group = revealGroups.get(r.frame) ?? [];
-    group.push(r);
-    revealGroups.set(r.frame, group);
-  }
-  for (const frame of Array.from(revealGroups.keys()).sort((a, b) => a - b)) {
-    const cells = revealGroups.get(frame)!;
-    const parts = cells.map((r) => {
-      const num =
-        r.number > 0
-          ? `<text class="msNum" x="${fmt(
-              cellCenterX(r.x),
-              1,
-            )}" y="${fmt(cellCenterY(r.y, gridTop) + 4.3, 1)}" text-anchor="middle" fill="${
-              NUM_COLORS[Math.min(8, Math.max(1, r.number))]
-            }">${r.number}</text>`
-          : "";
-      return `<rect class="msRevealed" x="${r.x * PITCH}" y="${
-        gridTop + r.y * PITCH
-      }" width="20" height="20" rx="3"/>${num}`;
-    });
-    if (frame <= 0) {
-      boardBody.push(`<g>${parts.join("")}</g>`);
-    } else {
-      boardBody.push(
-        `<g opacity="0">${toggleAnim(
-          "opacity",
-          "0",
-          [{ frame, value: "1" }],
-          total,
-          duration,
-        )}${parts.join("")}</g>`,
+    const shown = visibleFrom(r.frame, total, duration);
+    opens.push(
+      tileMarkup(r.x, r.y, gridTop, "msOpen", shown.initial, shown.anim),
+    );
+    if (r.number > 0) {
+      const anim = stateAnim(
+        "opacity",
+        "0",
+        [
+          { frame: Math.max(1, r.frame), value: "1" },
+          { frame: holdStart, value: "0" },
+        ],
+        total,
+        duration,
+      );
+      numbers.push(
+        `<text class="msNum msN${r.number}" x="${fmt(
+          cellCenterX(r.x),
+          1,
+        )}" y="${fmt(cellCenterY(r.y, gridTop) + 3.8, 1)}" text-anchor="middle" opacity="0">${r.number}${anim}</text>`,
       );
     }
   }
 
-  // 插旗：红旗插在未翻开的灰格上。
-  sim.flags.forEach((flag) => {
-    boardBody.push(
-      `<g transform="translate(${fmt(
-        cellCenterX(flag.x),
-        1,
-      )},${fmt(cellCenterY(flag.y, gridTop), 1)})" opacity="0">${toggleAnim(
+  const explosionByKey = new Map<string, MinesweeperExplosion>();
+  for (const e of sim.explosions) explosionByKey.set(keyOf(e.x, e.y), e);
+  const holdKeys = new Set(sim.holdReveals.map((h) => keyOf(h.x, h.y)));
+
+  for (const e of sim.explosions) {
+    const shown = visibleFrom(e.frame, total, duration);
+    booms.push(
+      tileMarkup(e.x, e.y, gridTop, "msBoom", shown.initial, shown.anim),
+    );
+  }
+  for (const h of sim.holdReveals) {
+    const shown = visibleFrom(holdStart, total, duration);
+    booms.push(
+      tileMarkup(h.x, h.y, gridTop, "msBoom", shown.initial, shown.anim),
+    );
+  }
+
+  for (const flag of sim.flags) {
+    const shown = visibleFrom(flag.frame, total, duration);
+    flags.push(
+      `<g transform="translate(${pxOf(flag.x)},${pyOf(
+        flag.y,
+        gridTop,
+      )})" opacity="${shown.initial}">${shown.anim}<line class="msFlagLine" x1="6.8" y1="4.6" x2="6.8" y2="15.8" stroke-width="1.4"/><polygon class="msFlagPoly" points="7.2,5.4 14.4,8.4 7.2,11.2"/></g>`,
+    );
+  }
+
+  for (const mine of sim.mines) {
+    const key = keyOf(mine.x, mine.y);
+    const explosion = explosionByKey.get(key);
+    const hold = holdKeys.has(key);
+    if (!explosion && !hold) continue;
+    let initial = "0";
+    let opacityAnim = "";
+    let shakeAnim = "";
+    if (explosion) {
+      initial = explosion.frame <= 0 ? "1" : "0";
+      opacityAnim = stateAnim(
         "opacity",
-        "0",
-        [{ frame: flag.frame, value: "1" }],
+        initial,
+        [
+          { frame: Math.max(1, explosion.frame), value: "1" },
+          { frame: explosion.frame + 4, value: "0" },
+        ],
         total,
         duration,
-      )}<use href="#ms-flag" width="20" height="20" x="-10" y="-10"/></g>`,
-    );
-  });
-
-  // 收尾阶段亮出全部地雷：红格 + 黑色地雷图标。
-  const mineShow = Math.max(1, total - 10);
-  sim.flags.forEach((flag) => {
-    boardBody.push(
-      `<g transform="translate(${fmt(
-        cellCenterX(flag.x),
-        1,
-      )},${fmt(cellCenterY(flag.y, gridTop), 1)})" opacity="0">${toggleAnim(
-        "opacity",
-        "0",
-        [{ frame: mineShow, value: "1" }],
+      );
+      shakeAnim = stepTranslate(
+        [
+          { frame: explosion.frame + 1, x: 1.3, y: -1.1 },
+          { frame: explosion.frame + 2, x: -1.2, y: 1.1 },
+          { frame: explosion.frame + 3, x: 0.9, y: 0.6 },
+          { frame: explosion.frame + 4, x: 0, y: 0 },
+        ],
         total,
         duration,
-      )}<rect class="msMineBg" x="-10" y="-10" width="20" height="20" rx="3"/><use href="#ms-mine" width="20" height="20" x="-10" y="-10"/></g>`,
+      );
+    } else {
+      const shown = visibleFrom(holdStart, total, duration);
+      initial = shown.initial;
+      opacityAnim = shown.anim;
+    }
+    mines.push(
+      `<g transform="translate(${pxOf(mine.x)},${pyOf(
+        mine.y,
+        gridTop,
+      )})"><g opacity="${initial}">${opacityAnim}${shakeAnim}${mineIcon()}</g></g>`,
     );
-  });
+  }
 
-  // 得分飘字：抽样控制数量。
-  const popStep = Math.max(1, Math.ceil(sim.scoreEvents.length / 12));
-  sim.scoreEvents
-    .filter((_, i) => i % popStep === 0)
-    .slice(0, 12)
-    .forEach((e) => {
-      const start = e.frame;
-      const end = Math.min(total - 0.01, Math.max(1, start) + 6);
-      boardBody.push(
-        `<text class="msPop" x="${fmt(cellCenterX(e.x), 1)}" y="${fmt(
-          cellCenterY(e.y, gridTop) - 8,
-          1,
-        )}" text-anchor="middle" opacity="0">+${e.points}${blinkVisible(
-          start,
-          end,
-          total,
-          duration,
-        )}</text>`,
-      );
-    });
-
-  // 点击涟漪：每次翻格/插旗在格心扩散一圈。
-  const rippleStep = Math.max(1, Math.ceil(sim.actions.length / 28));
-  const ripples: string[] = [];
-  sim.actions
-    .filter((_, i) => i % rippleStep === 0)
-    .slice(0, 28)
-    .forEach((action) => {
-      const start = Math.max(1, action.frame);
-      const end = Math.min(total - 0.01, start + 2);
-      ripples.push(
-        `<g transform="translate(${fmt(
-          cellCenterX(action.x),
-          1,
-        )},${fmt(cellCenterY(action.y, gridTop), 1)})" opacity="0">${blinkVisible(
-          start,
-          end,
-          total,
-          duration,
-        )}<circle class="msRipple" r="3"><animate attributeName="r" values="2;11" dur=".45s" repeatCount="indefinite"/><animate attributeName="opacity" values=".9;0" dur=".45s" repeatCount="indefinite"/></circle></g>`,
-      );
-    });
-
-  // 鼠标指针：按操作顺序在格子间移动。
-  const cur0 = sim.cursor[0];
-  const cursorTrack = translateAnim(sim.cursor, total, duration, gridTop);
+  const cursorPoints = sim.cursor.map((c) => ({
+    frame: c.frame,
+    x: c.x * PITCH + 3,
+    y: gridTop + c.y * PITCH + 3,
+  }));
+  const lastCursor = cursorPoints[cursorPoints.length - 1]!;
+  cursorPoints.push({ frame: total, x: lastCursor.x, y: lastCursor.y });
+  const cursorTrack = pixelTranslateAnim(cursorPoints, total, duration);
+  const cursor0 = cursorPoints[0]!;
   const cursor = `<g class="msCursorT" transform="translate(${fmt(
-    cellCenterX(cur0.x),
+    cursor0.x,
     1,
-  )},${fmt(cellCenterY(cur0.y, gridTop), 1)})">${cursorTrack}<use href="#ms-pointer" width="18" height="18" x="-3.6" y="-1.8"/></g>`;
+  )},${fmt(
+    cursor0.y,
+    1,
+  )})">${cursorTrack}<path class="msCursor" d="M0 0 L0 11.5 L3 8.8 L5.1 13.4 L7.1 12.5 L5 8.1 L9 7.9 Z"/></g>`;
+
+  const body = [
+    `<g class="msFrame"><g class="msTiles">${tiles.join(
+      "",
+    )}</g><g class="msOpens">${opens.join("")}</g><g class="msBooms">${booms.join(
+      "",
+    )}</g><g class="msNumbers">${numbers.join(
+      "",
+    )}</g><g class="msFlags">${flags.join("")}</g><g class="msMines">${mines.join(
+      "",
+    )}</g>${cursor}</g>`,
+  ];
 
   return buildSmilSvg({
     context,
@@ -203,8 +305,8 @@ const minesweeperSvg = (
     height,
     gridTop,
     css,
-    defs,
-    body: [`<g class="msFrame">${boardBody.join("")}</g>`, ...ripples, cursor],
+    backdrop: "",
+    body,
   });
 };
 

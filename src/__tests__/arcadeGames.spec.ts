@@ -9,7 +9,12 @@ import {
   simulateGalaga,
 } from "../renderers/games/galaga/core";
 import { galagaRenderer } from "../renderers/games/galaga/renderer";
-import { simulateMinesweeper } from "../renderers/games/minesweeper/core";
+import {
+  MS_END_HOLD,
+  MS_MAX_MOVE_FRAMES,
+  MS_MS_PER_FRAME,
+  simulateMinesweeper,
+} from "../renderers/games/minesweeper/core";
 import { minesweeperRenderer } from "../renderers/games/minesweeper/renderer";
 import {
   PACMAN_HEIGHT,
@@ -447,60 +452,144 @@ it("clears a sparse galaga board and downgrades enemy kind with HP", () => {
   expect(sim.totalFrames).toBe(lastImpact + 6);
 });
 
-it("simulates minesweeper with mines, flood reveals, flags and scoring", () => {
+it("simulates minesweeper with contribution mines, deduction, guesses and explosions", () => {
   const board = demoBoard();
   const sim = simulateMinesweeper(board);
   expect(JSON.stringify(simulateMinesweeper(board))).toBe(JSON.stringify(sim));
 
-  expect(sim.mineCount).toBe(sim.mines.length);
+  const totalCells = board.w * board.h;
+  const active = board.points.filter((p) => p.level > 0);
+  expect(sim.mineCount).toBe(active.length);
+  expect(sim.mines.length).toBe(sim.mineCount);
   expect(sim.mineCount).toBeGreaterThan(0);
-  expect(sim.mineCount).toBeLessThanOrEqual(36);
   const mineKeys = new Set(sim.mines.map((m) => `${m.x}:${m.y}`));
-  for (const m of sim.mines) expect(m.level).toBe(board.levels[m.x][m.y]);
+  expect(mineKeys.size).toBe(sim.mineCount);
+  for (const m of sim.mines) {
+    expect(m.level).toBe(board.levels[m.x][m.y]);
+    expect(m.level).toBeGreaterThan(0);
+  }
+  expect(active.every((p) => mineKeys.has(`${p.x}:${p.y}`))).toBe(true);
 
-  const startX = Math.floor(board.w / 2);
-  const startY = Math.floor(board.h / 2);
-  for (let dy = -1; dy <= 1; dy++)
+  const neighbors = (x: number, y: number) => {
+    const list: { x: number; y: number }[] = [];
     for (let dx = -1; dx <= 1; dx++)
-      expect(mineKeys.has(`${startX + dx}:${startY + dy}`)).toBe(false);
-  expect(
-    sim.reveals.some(
-      (r) =>
-        r.x === startX && r.y === startY && r.frame === 0 && r.number === 0,
-    ),
-  ).toBe(true);
-  expect(sim.reveals.every((r) => !mineKeys.has(`${r.x}:${r.y}`))).toBe(true);
-  expect(sim.flags.every((f) => mineKeys.has(`${f.x}:${f.y}`))).toBe(true);
-  expect(sim.flags.length).toBeGreaterThan(0);
-  expect(sim.revealedCount).toBe(sim.reveals.length);
-  expect(sim.flaggedCount).toBe(sim.flags.length);
-  expect(sim.reveals.length + sim.flags.length).toBeLessThanOrEqual(
-    board.w * board.h,
-  );
-
-  for (const r of sim.reveals.slice(0, 40)) {
-    let count = 0;
-    for (let dy = -1; dy <= 1; dy++)
-      for (let dx = -1; dx <= 1; dx++) {
+      for (let dy = -1; dy <= 1; dy++) {
         if (dx === 0 && dy === 0) continue;
-        if (mineKeys.has(`${r.x + dx}:${r.y + dy}`)) count++;
+        const nx = x + dx;
+        const ny = y + dy;
+        if (nx < 0 || nx >= board.w || ny < 0 || ny >= board.h) continue;
+        list.push({ x: nx, y: ny });
       }
-    expect(r.number).toBe(count);
+    return list;
+  };
+  const adjacentMines = (x: number, y: number) =>
+    neighbors(x, y).filter((n) => mineKeys.has(`${n.x}:${n.y}`)).length;
+  for (const m of sim.mines)
+    expect(m.adjacentMines).toBe(adjacentMines(m.x, m.y));
+
+  expect(sim.solved).toBe(true);
+  const safeCount = totalCells - sim.mineCount;
+  expect(sim.reveals.length).toBe(safeCount);
+  expect(sim.clearedSafeCells).toBe(sim.reveals.length);
+  const revealKeys = new Set(sim.reveals.map((r) => `${r.x}:${r.y}`));
+  expect(revealKeys.size).toBe(sim.reveals.length);
+  for (const r of sim.reveals) {
+    expect(mineKeys.has(`${r.x}:${r.y}`)).toBe(false);
+    expect(r.number).toBe(adjacentMines(r.x, r.y));
+    expect(r.frame).toBeGreaterThan(0);
+    expect(r.frame).toBeLessThan(sim.holdStart);
+  }
+  expect(sim.reveals.some((r) => r.number > 0)).toBe(true);
+
+  expect(sim.flags.length).toBe(sim.flagsPlaced);
+  expect(sim.flags.length).toBeGreaterThan(0);
+  const flagKeys = new Set(sim.flags.map((f) => `${f.x}:${f.y}`));
+  expect(flagKeys.size).toBe(sim.flags.length);
+  for (const f of sim.flags) {
+    expect(mineKeys.has(`${f.x}:${f.y}`)).toBe(true);
+    expect(f.frame).toBeGreaterThan(0);
   }
 
+  expect(sim.explosions.length).toBe(sim.explodedMines);
+  expect(sim.explosions.length).toBeGreaterThan(0);
+  const explosionKeys = new Set(sim.explosions.map((e) => `${e.x}:${e.y}`));
+  expect(explosionKeys.size).toBe(sim.explosions.length);
+  for (const e of sim.explosions) {
+    expect(mineKeys.has(`${e.x}:${e.y}`)).toBe(true);
+    expect(flagKeys.has(`${e.x}:${e.y}`)).toBe(false);
+    expect(e.probability).toBeGreaterThanOrEqual(0);
+    expect(e.probability).toBeLessThanOrEqual(1);
+  }
+  expect(sim.flags.length + sim.explosions.length).toBe(sim.mineCount);
+  expect(sim.holdReveals.length).toBe(0);
+
   const frames = sim.actions.map((a) => a.frame);
-  expect(frames[0]).toBe(0);
-  expect([...frames].sort((a, b) => a - b)).toEqual(frames);
-  expect(new Set(frames).size).toBe(frames.length);
-  expect(sim.score).toBe(sim.actions.reduce((sum, a) => sum + a.points, 0));
-  expect(sim.scoreEvents.length).toBe(sim.actions.length);
-  expect(sim.scoreEvents[sim.scoreEvents.length - 1].score).toBe(sim.score);
-  expect(sim.cursor.length).toBe(sim.actions.length);
-  expect(sim.cursor[0].frame).toBe(0);
-  expect(sim.cursor[sim.cursor.length - 1].frame).toBe(sim.totalFrames - 10);
+  expect(frames[0]).toBeGreaterThan(0);
+  for (let i = 1; i < frames.length; i++)
+    expect(frames[i]).toBeGreaterThan(frames[i - 1]!);
+  expect(frames[frames.length - 1]).toBe(sim.holdStart - 1);
+  expect(sim.totalFrames).toBe(sim.holdStart + MS_END_HOLD);
+  expect(sim.totalFrames).toBeGreaterThan(1000);
+  expect(sim.totalFrames).toBeLessThanOrEqual(
+    totalCells * 3 * (MS_MAX_MOVE_FRAMES + 1) + 1 + MS_END_HOLD,
+  );
+  expect((sim.totalFrames * MS_MS_PER_FRAME) / 1000).toBeGreaterThan(150);
+
+  let revealCells = 0;
+  for (const a of sim.actions) {
+    expect(a.frame).toBeLessThan(sim.holdStart);
+    expect(mineKeys.has(`${a.x}:${a.y}`)).toBe(a.type !== "reveal");
+    expect(a.probability).toBeGreaterThanOrEqual(0);
+    expect(a.probability).toBeLessThanOrEqual(1);
+    if (a.type === "flag") {
+      expect(a.guessed).toBe(false);
+      expect(a.probability).toBe(1);
+      expect(a.cells).toEqual([]);
+    } else if (a.type === "explode") {
+      expect(a.guessed).toBe(true);
+      expect(a.cells).toEqual([]);
+    } else {
+      expect(a.cells.length).toBeGreaterThan(0);
+      expect(a.cells[0]).toEqual({ x: a.x, y: a.y });
+      expect(a.adjacentMines).toBe(adjacentMines(a.x, a.y));
+      revealCells += a.cells.length;
+      if (!a.guessed) expect(a.probability).toBe(0);
+    }
+  }
+  expect(revealCells).toBe(sim.reveals.length);
+  expect(sim.guessCount).toBe(
+    sim.actions.filter((a) => a.type !== "flag" && a.guessed).length,
+  );
+  expect(sim.actions.some((a) => a.type === "flag")).toBe(true);
+  expect(sim.actions.some((a) => a.type === "reveal" && !a.guessed)).toBe(true);
+
+  const revealFrames = sim.reveals.map((r) => r.frame);
+  for (let i = 1; i < revealFrames.length; i++)
+    expect(revealFrames[i]).toBeGreaterThanOrEqual(revealFrames[i - 1]!);
+
+  expect(sim.cursor.length).toBe(sim.totalFrames);
   expect(sim.cursor.every((c, i) => c.frame === i)).toBe(true);
-  expect(sim.actions.every((a) => a.frame < sim.totalFrames)).toBe(true);
-  expect(sim.totalFrames).toBeLessThanOrEqual(150);
+  expect(sim.cursor[0]).toMatchObject({
+    frame: 0,
+    x: Math.floor(board.w / 2),
+    y: Math.floor(board.h / 2),
+  });
+  for (const c of sim.cursor) {
+    expect(c.x).toBeGreaterThanOrEqual(0);
+    expect(c.x).toBeLessThanOrEqual(board.w - 1);
+    expect(c.y).toBeGreaterThanOrEqual(0);
+    expect(c.y).toBeLessThanOrEqual(board.h - 1);
+  }
+  const lastAction = sim.actions[sim.actions.length - 1]!;
+  for (const a of sim.actions) {
+    const at = sim.cursor[a.frame]!;
+    expect(at.x).toBeCloseTo(a.x, 9);
+    expect(at.y).toBeCloseTo(a.y, 9);
+  }
+  for (let f = sim.holdStart; f < sim.totalFrames; f++) {
+    expect(sim.cursor[f]!.x).toBe(lastAction.x);
+    expect(sim.cursor[f]!.y).toBe(lastAction.y);
+  }
 });
 
 it("simulates puzzle-bobble with bubble clusters, pops and scoring", () => {
