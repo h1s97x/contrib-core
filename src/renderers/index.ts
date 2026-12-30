@@ -4,11 +4,12 @@ import { getBestRoute } from "../solver/getBestRoute";
 import { snake4 } from "../snake";
 import type { Cell } from "../sources";
 import type { Grid, Snake } from "../types";
-import { createGameRenderer, gameplayFactories } from "./gameplay";
+import { bombermanRenderer } from "./games/bomberman/renderer";
 import { breakoutRenderer } from "./games/breakout/renderer";
 import { galagaRenderer } from "./games/galaga/renderer";
 import { minesweeperRenderer } from "./games/minesweeper/renderer";
 import { pacmanRenderer } from "./games/pacman/renderer";
+import { puzzleBobbleRenderer } from "./games/puzzle-bobble/renderer";
 import { arcadeSnakeRenderer } from "./games/snake/renderer";
 import { tetrisRenderer } from "./games/tetris/renderer";
 import { mosaicRenderer } from "./mosaic";
@@ -20,11 +21,8 @@ export const renderers = {
   pacman: pacmanRenderer,
   breakout: breakoutRenderer,
   galaga: galagaRenderer,
-  "puzzle-bobble": createGameRenderer(
-    "puzzle-bobble",
-    gameplayFactories["puzzle-bobble"],
-  ),
-  bomberman: createGameRenderer("bomberman", gameplayFactories.bomberman),
+  "puzzle-bobble": puzzleBobbleRenderer,
+  bomberman: bombermanRenderer,
   minesweeper: minesweeperRenderer,
   tetris: tetrisRenderer,
 } satisfies Record<string, Renderer>;
@@ -80,6 +78,8 @@ export { arcadeSnakeRenderer };
 export { breakoutRenderer };
 export { galagaRenderer };
 export { minesweeperRenderer };
+export { puzzleBobbleRenderer };
+export { bombermanRenderer };
 export { tetrisRenderer };
 export type {
   AnimationOptions,

@@ -1,5 +1,7 @@
 import { expect, it } from "bun:test";
 import { boardOf } from "../renderers/games/shared";
+import { simulateBomberman } from "../renderers/games/bomberman/core";
+import { bombermanRenderer } from "../renderers/games/bomberman/renderer";
 import { simulateBreakout } from "../renderers/games/breakout/core";
 import { breakoutRenderer } from "../renderers/games/breakout/renderer";
 import { simulateGalaga } from "../renderers/games/galaga/core";
@@ -7,6 +9,8 @@ import { galagaRenderer } from "../renderers/games/galaga/renderer";
 import { simulateMinesweeper } from "../renderers/games/minesweeper/core";
 import { minesweeperRenderer } from "../renderers/games/minesweeper/renderer";
 import { simulatePacman } from "../renderers/games/pacman/core";
+import { simulatePuzzleBobble } from "../renderers/games/puzzle-bobble/core";
+import { puzzleBobbleRenderer } from "../renderers/games/puzzle-bobble/renderer";
 import { simulateSnake } from "../renderers/games/snake/core";
 import { simulateTetris } from "../renderers/games/tetris/core";
 import { tetrisRenderer } from "../renderers/games/tetris/renderer";
@@ -159,7 +163,7 @@ it("simulates tetris with falling pieces, clears and scoring", () => {
   expect(sim.totalFrames).toBeLessThanOrEqual(142);
 });
 
-it("renders breakout, tetris, galaga and minesweeper with dedicated arcade layers", () => {
+it("renders all eight arcade games with dedicated layers", () => {
   const cells: Cell[] = [];
   let seed = 99;
   for (let x = 0; x < 53; x++)
@@ -179,6 +183,8 @@ it("renders breakout, tetris, galaga and minesweeper with dedicated arcade layer
     ["tetris", "ttFrame", tetrisRenderer],
     ["galaga", "glShipT", galagaRenderer],
     ["minesweeper", "msFrame", minesweeperRenderer],
+    ["puzzle-bobble", "pbShT", puzzleBobbleRenderer],
+    ["bomberman", "bmPlT", bombermanRenderer],
   ] as const) {
     const svg = renderer.createSvg(createRenderContext(grid, cells), options);
     expect(svg).toContain(`${name} arcade`);
@@ -295,5 +301,142 @@ it("simulates minesweeper with mines, flood reveals, flags and scoring", () => {
   expect(sim.cursor[sim.cursor.length - 1].frame).toBe(sim.totalFrames - 10);
   expect(sim.cursor.every((c, i) => c.frame === i)).toBe(true);
   expect(sim.actions.every((a) => a.frame < sim.totalFrames)).toBe(true);
+  expect(sim.totalFrames).toBeLessThanOrEqual(150);
+});
+
+it("simulates puzzle-bobble with bubble clusters, pops and scoring", () => {
+  const board = demoBoard();
+  const sim = simulatePuzzleBobble(board);
+  expect(JSON.stringify(simulatePuzzleBobble(board))).toBe(JSON.stringify(sim));
+
+  const initialBubbles = board.points.filter((p) => p.level > 0).length;
+  expect(sim.bubbles.length).toBe(initialBubbles);
+  expect(sim.bubbles.every((b) => b.level === board.levels[b.x][b.y])).toBe(
+    true,
+  );
+  expect(sim.shots.length).toBeGreaterThan(0);
+  expect(sim.cleared.length).toBe(sim.clearedCount);
+  expect(sim.clearedCount).toBeGreaterThan(0);
+
+  const clearedKeys = new Set<string>();
+  for (const c of sim.cleared) {
+    const k = `${c.x}:${c.y}`;
+    expect(clearedKeys.has(k)).toBe(false);
+    clearedKeys.add(k);
+    expect(c.level).toBe(board.levels[c.x][c.y]);
+    expect(c.frame).toBeGreaterThan(0);
+    expect(c.frame).toBeLessThan(sim.totalFrames);
+  }
+
+  for (const s of sim.shots) {
+    expect(s.clusterSize).toBeGreaterThanOrEqual(2);
+    expect(s.cleared.length).toBe(s.clusterSize + s.dropped);
+    expect(s.cleared.filter((c) => c.drop).length).toBe(s.dropped);
+    expect(
+      s.cleared.some((c) => c.x === s.targetX && c.y === s.targetY && !c.drop),
+    ).toBe(true);
+    expect(s.color).toBe(board.levels[s.targetX][s.targetY]);
+    expect(s.spawnFrame).toBeGreaterThan(0);
+    expect(s.endFrame).toBeGreaterThan(s.spawnFrame);
+    expect(s.track[0].frame).toBe(s.spawnFrame);
+    expect(s.track[s.track.length - 1].frame).toBe(s.endFrame);
+    for (let i = 1; i < s.track.length; i++) {
+      expect(s.track[i].frame).toBe(s.track[i - 1].frame + 1);
+      expect(s.track[i].y).toBeLessThanOrEqual(s.track[i - 1].y);
+    }
+    expect(s.track[s.track.length - 1].y).toBeCloseTo(s.targetY, 6);
+    expect(s.track[s.track.length - 1].x).toBeCloseTo(s.targetX, 6);
+  }
+
+  const frames = sim.shots.map((s) => s.endFrame);
+  expect([...frames].sort((a, b) => a - b)).toEqual(frames);
+  expect(new Set(frames).size).toBe(frames.length);
+  expect(sim.scoreEvents.length).toBe(sim.shots.length);
+  expect(sim.score).toBe(sim.scoreEvents.reduce((sum, e) => sum + e.points, 0));
+  expect(sim.score).toBe(sim.cleared.reduce((sum, c) => sum + 10 * c.level, 0));
+  expect(sim.scoreEvents[sim.scoreEvents.length - 1].score).toBe(sim.score);
+  expect(sim.drops.length).toBe(sim.cleared.filter((c) => c.drop).length);
+  expect(sim.drops.every((d) => d.frame < sim.totalFrames)).toBe(true);
+  expect(sim.shooter[0].frame).toBe(0);
+  expect(sim.shooter[sim.shooter.length - 1].frame).toBe(sim.totalFrames - 10);
+  expect(sim.shooter.every((p) => p.x >= 0 && p.x <= board.w - 1)).toBe(true);
+  expect(sim.totalFrames).toBeLessThanOrEqual(150);
+});
+
+it("simulates bomberman with bombs, cross blasts, chain reactions and scoring", () => {
+  const board = demoBoard();
+  const sim = simulateBomberman(board);
+  expect(JSON.stringify(simulateBomberman(board))).toBe(JSON.stringify(sim));
+
+  expect(sim.bombCount).toBe(sim.bombs.length);
+  expect(sim.bombCount).toBeGreaterThan(0);
+  expect(sim.explosions.length).toBe(sim.bombs.length);
+  expect(sim.cleared.length).toBe(sim.clearedCount);
+  expect(sim.clearedCount).toBeGreaterThan(0);
+  expect(sim.chainCount).toBe(
+    sim.explosions.filter((e) => e.chainDepth > 0).length,
+  );
+  expect(sim.chainCount).toBeGreaterThan(0);
+
+  const clearedKeys = new Set<string>();
+  for (const c of sim.cleared) {
+    const k = `${c.x}:${c.y}`;
+    expect(clearedKeys.has(k)).toBe(false);
+    clearedKeys.add(k);
+    expect(c.level).toBe(board.levels[c.x][c.y]);
+    expect(c.frame).toBeGreaterThan(0);
+    expect(c.frame).toBeLessThan(sim.totalFrames);
+  }
+
+  for (const b of sim.bombs) {
+    expect(b.placeFrame).toBeGreaterThan(0);
+    expect(b.explodeFrame).toBeGreaterThan(b.placeFrame);
+    expect(b.explodeFrame).toBeLessThanOrEqual(140);
+  }
+  for (const e of sim.explosions) {
+    expect(e.frame).toBeGreaterThan(0);
+    expect(e.frame).toBeLessThan(sim.totalFrames);
+    expect(e.radius).toBe(2);
+    expect(e.points).toBe(e.cleared.reduce((sum, c) => sum + 10 * c.level, 0));
+    expect(e.cleared.length).toBeLessThanOrEqual(1 + e.radius * 4);
+    for (const c of e.cleared) {
+      const sameAxis = c.x === e.x || c.y === e.y;
+      const dist = Math.abs(c.x - e.x) + Math.abs(c.y - e.y);
+      expect(sameAxis && dist <= e.radius).toBe(true);
+    }
+  }
+
+  expect(sim.scoreEvents.length).toBe(sim.explosions.length);
+  expect(sim.score).toBe(sim.explosions.reduce((sum, e) => sum + e.points, 0));
+  expect(sim.score).toBe(sim.cleared.reduce((sum, c) => sum + 10 * c.level, 0));
+  expect(sim.scoreEvents[sim.scoreEvents.length - 1].score).toBe(sim.score);
+  const scoreFrames = sim.scoreEvents.map((e) => e.frame);
+  expect([...scoreFrames].sort((a, b) => a - b)).toEqual(scoreFrames);
+
+  const playerAt = (frame: number) => {
+    let cur = sim.player[0];
+    for (const p of sim.player) {
+      if (p.frame <= frame) cur = p;
+      else break;
+    }
+    return cur;
+  };
+  for (const e of sim.explosions) {
+    const p = playerAt(e.frame);
+    const inBlast =
+      (p.x === e.x && Math.abs(p.y - e.y) <= e.radius) ||
+      (p.y === e.y && Math.abs(p.x - e.x) <= e.radius);
+    expect(inBlast).toBe(false);
+  }
+
+  expect(sim.player[0].frame).toBe(0);
+  expect(sim.player[sim.player.length - 1].frame).toBe(sim.totalFrames - 10);
+  for (let i = 1; i < sim.player.length; i++) {
+    expect(sim.player[i].frame).toBeGreaterThan(sim.player[i - 1].frame);
+    const step =
+      Math.abs(sim.player[i].x - sim.player[i - 1].x) +
+      Math.abs(sim.player[i].y - sim.player[i - 1].y);
+    expect(step).toBeLessThanOrEqual(1);
+  }
   expect(sim.totalFrames).toBeLessThanOrEqual(150);
 });

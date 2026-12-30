@@ -43,22 +43,6 @@ it("registers every game as a renderer", () => {
   }
 });
 
-const legacyGames = ["puzzle-bobble", "bomberman"];
-
-for (const name of legacyGames)
-  it(`renders ${name} with a complete first frame and bounded animation`, () => {
-    const svg = render(name);
-    expect(svg).toContain("<svg");
-    expect(svg).toContain(`${name} gameplay`);
-    expect(svg).toContain("rules reimplemented from scratch");
-    // 静态首帧就是完整的 53×7 网格，没有格子被隐藏或延迟出现
-    expect((svg.match(/class="g l\d/g) ?? []).length).toBe(cells.length);
-    expect(svg).toContain("prefers-color-scheme");
-    expect(svg).toContain("prefers-reduced-motion");
-    expect(svg).toContain("@keyframes e0");
-    expect(svg.length).toBeLessThan(120_000);
-  });
-
 for (const name of [
   "pacman",
   "snake",
@@ -66,6 +50,8 @@ for (const name of [
   "tetris",
   "galaga",
   "minesweeper",
+  "puzzle-bobble",
+  "bomberman",
 ])
   it(`renders ${name} with a dedicated arcade renderer under 200KB`, () => {
     const svg = render(name);
