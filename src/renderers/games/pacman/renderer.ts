@@ -34,15 +34,16 @@ const GHOST_BODY = [
   "##########",
   "##########",
   "##########",
-  "##.####.##",
-  "#.#.##.#.#",
+  "##########",
+  "#.##.##.##",
 ];
 
+/** 方向索引：0 右、1 下、2 左、3 上；瞳孔在眼眶内移动 1 个像素（2px）。 */
 const PUPIL_OFFSET: Record<number, { dx: number; dy: number }> = {
-  0: { dx: 2, dy: 1 },
-  1: { dx: 1, dy: 2 },
-  2: { dx: 0, dy: 1 },
-  3: { dx: 1, dy: 0 },
+  0: { dx: 1, dy: 0 },
+  1: { dx: 0, dy: 1 },
+  2: { dx: -1, dy: 0 },
+  3: { dx: 0, dy: -1 },
 };
 
 const FILL_COLOR: Record<PacFill, string> = {
@@ -51,7 +52,7 @@ const FILL_COLOR: Record<PacFill, string> = {
   dead: PAC_DEAD,
 };
 
-/** 原创 10×10 点阵幽灵：每个像素 2px，四方向换瞳孔，scared 与 eyes 独立。 */
+/** 原创 10×10 点阵幽灵（每像素 2px）：高光、底部阴影、裙摆齿，四方向瞳孔偏移。 */
 const ghostBodyRects = (color: string) => {
   const rects: string[] = [];
   GHOST_BODY.forEach((row, r) => {
@@ -62,16 +63,31 @@ const ghostBodyRects = (color: string) => {
       );
     });
   });
+  rects.push(
+    `<rect x="6" y="2" width="2" height="2" fill="#ffffff" opacity=".42"/>`,
+    `<rect x="4" y="4" width="2" height="2" fill="#ffffff" opacity=".28"/>`,
+    `<rect x="2" y="16" width="16" height="2" fill="#000000" opacity=".16"/>`,
+  );
   return rects.join("");
 };
 
 const ghostEyes = (dir: number) => {
   const o = PUPIL_OFFSET[dir]!;
   return [
-    `<rect x="4" y="6" width="4" height="4" fill="#ffffff"/>`,
-    `<rect x="12" y="6" width="4" height="4" fill="#ffffff"/>`,
-    `<rect x="${4 + o.dx}" y="${6 + o.dy}" width="2" height="2" fill="#1d4ed8"/>`,
-    `<rect x="${12 + o.dx}" y="${6 + o.dy}" width="2" height="2" fill="#1d4ed8"/>`,
+    `<rect x="4" y="5" width="4" height="4" fill="#ffffff"/>`,
+    `<rect x="12" y="5" width="4" height="4" fill="#ffffff"/>`,
+    `<rect x="${5 + o.dx}" y="${6 + o.dy}" width="2" height="2" fill="#1d4ed8"/>`,
+    `<rect x="${13 + o.dx}" y="${6 + o.dy}" width="2" height="2" fill="#1d4ed8"/>`,
+  ].join("");
+};
+
+const eyeOnly = (dir: number) => {
+  const o = PUPIL_OFFSET[dir]!;
+  return [
+    `<rect x="3" y="4" width="6" height="6" rx="2" fill="#ffffff" stroke="#0f172a" stroke-width=".6"/>`,
+    `<rect x="11" y="4" width="6" height="6" rx="2" fill="#ffffff" stroke="#0f172a" stroke-width=".6"/>`,
+    `<rect x="${4 + o.dx * 1.5}" y="${5 + o.dy * 1.5}" width="3" height="3" rx="1" fill="#1d4ed8"/>`,
+    `<rect x="${12 + o.dx * 1.5}" y="${5 + o.dy * 1.5}" width="3" height="3" rx="1" fill="#1d4ed8"/>`,
   ].join("");
 };
 
@@ -89,13 +105,12 @@ const defsOf = () => {
   });
   parts.push(
     `<symbol id="pm-scared" viewBox="0 0 20 20">${ghostBodyRects(
-      "#2b5cff",
-    )}<rect x="4" y="6" width="3" height="3" fill="#ffffff"/><rect x="13" y="6" width="3" height="3" fill="#ffffff"/><rect x="5" y="7" width="1" height="1" fill="#1e3a8a"/><rect x="14" y="7" width="1" height="1" fill="#1e3a8a"/><path d="M4 14 L5.7 12.3 L7.4 14 L9.1 12.3 L10.8 14 L12.5 12.3 L14.2 14 L15.9 12.3" fill="none" stroke="#ffffff" stroke-width="1.2"/></symbol>`,
+      "#2447e0",
+    )}<rect x="4" y="6" width="3" height="3" fill="#ffffff"/><rect x="13" y="6" width="3" height="3" fill="#ffffff"/><rect x="5" y="7" width="1" height="1" fill="#1e3a8a"/><rect x="14" y="7" width="1" height="1" fill="#1e3a8a"/><path d="M4 14 L5.7 12.3 L7.4 14 L9.1 12.3 L10.8 14 L12.5 12.3 L14.2 14 L15.9 12.3" fill="none" stroke="#ffffff" stroke-width="1.1"/></symbol>`,
   );
   for (let d = 0; d < 4; d++) {
-    const o = PUPIL_OFFSET[d]!;
     parts.push(
-      `<symbol id="pm-eyes-${d}" viewBox="0 0 20 20"><rect x="3" y="4" width="6" height="6" rx="2" fill="#0f172a"/><rect x="11" y="4" width="6" height="6" rx="2" fill="#0f172a"/><rect x="4" y="5" width="4" height="4" rx="1" fill="#ffffff"/><rect x="12" y="5" width="4" height="4" rx="1" fill="#ffffff"/><rect x="${3 + o.dx}" y="${5 + o.dy}" width="2" height="2" fill="#1d4ed8"/><rect x="${11 + o.dx}" y="${5 + o.dy}" width="2" height="2" fill="#1d4ed8"/></symbol>`,
+      `<symbol id="pm-eyes-${d}" viewBox="0 0 20 20">${eyeOnly(d)}</symbol>`,
     );
   }
   return parts.join("");
@@ -354,7 +369,10 @@ const pacmanSvg = (
       ? ".pmCells-light{display:none}.pmCells-dark{display:block}"
       : "@media (prefers-color-scheme:dark){.pmCells-light{display:none}.pmCells-dark{display:block}}",
     ".pmCell{shape-rendering:geometricPrecision}",
-    ".pmWall{fill:var(--wall);shape-rendering:crispEdges}",
+    `.pmWall{fill:${isDarkOnly ? "#ffffff" : "#000000"};shape-rendering:crispEdges}`,
+    ...(isDarkOnly
+      ? []
+      : ["@media (prefers-color-scheme:dark){.pmWall{fill:#ffffff}}"]),
     ".pmSprite{shape-rendering:crispEdges}",
   ];
 
