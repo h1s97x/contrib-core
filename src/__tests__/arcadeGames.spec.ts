@@ -32,7 +32,14 @@ import {
   simulatePuzzleBobble,
 } from "../renderers/games/puzzle-bobble/core";
 import { puzzleBobbleRenderer } from "../renderers/games/puzzle-bobble/renderer";
-import { simulateTetris } from "../renderers/games/tetris/core";
+import {
+  TT_CLEAR_FLASH_FRAMES,
+  TT_END_HOLD_FRAMES,
+  TT_FADE_FRAMES,
+  TT_LINE_LENGTH,
+  TT_LEVEL_POINTS,
+  simulateTetris,
+} from "../renderers/games/tetris/core";
 import { tetrisRenderer } from "../renderers/games/tetris/renderer";
 import { parseEntry } from "../outputsOptions";
 import { createRenderContext } from "../renderers";
@@ -267,41 +274,123 @@ it("simulates breakout with multi-hit bricks, paddle bounces and scoring", () =>
   expect(sim.ball.every((p) => p.x >= 0 && p.x <= board.w)).toBe(true);
 });
 
-it("simulates tetris with falling pieces, clears and scoring", () => {
+it("simulates tetris with line clears, gravity cascades and fading leftovers", () => {
   const board = demoBoard();
   const sim = simulateTetris(board);
   expect(JSON.stringify(simulateTetris(board))).toBe(JSON.stringify(sim));
 
-  expect(sim.pieces.length).toBe(sim.pieceCount);
-  expect(sim.pieces.length).toBeGreaterThan(1);
-  expect(sim.clearEvents.length).toBeGreaterThan(0);
-  expect(sim.clearedContributions).toBeGreaterThan(0);
-  const cleared = sim.clearEvents.reduce(
-    (n, e) => n + e.cells.filter((c) => c.kind === "contribution").length,
-    0,
+  const activeCells = board.points.filter((p) => p.level > 0).length;
+  expect(sim.initialContributions).toBe(activeCells);
+  expect(sim.clearedContributions).toBe(
+    sim.initialContributions - sim.contributionsLeft,
   );
-  expect(cleared).toBe(sim.clearedContributions);
-  const last = sim.scoreEvents[sim.scoreEvents.length - 1];
-  expect(sim.score).toBe(last.score);
-  expect(sim.score).toBe(sim.clearEvents.reduce((n, e) => n + e.points, 0));
-  for (const e of sim.clearEvents) {
-    expect(e.runs.length).toBeGreaterThan(0);
-    for (const run of e.runs)
-      expect(run.to - run.from + 1).toBeGreaterThanOrEqual(5);
-    expect(e.frame).toBeLessThan(sim.totalFrames);
+  expect(sim.pieces.length).toBe(sim.piecesPlaced);
+  expect(sim.piecesPlaced).toBeGreaterThan(0);
+  expect(sim.piecesPlaced).toBeLessThanOrEqual(sim.maxPieces);
+  expect(sim.maxPieces).toBe(board.w * board.h * 2);
+  expect(sim.linesCleared).toBe(sim.clears.length);
+  expect(sim.clears.length).toBeGreaterThan(0);
+  expect(sim.score).toBeGreaterThan(0);
+
+  let score = 0;
+  let clearedContrib = 0;
+  for (const clear of sim.clears) {
+    expect(clear.cells.length).toBeGreaterThanOrEqual(TT_LINE_LENGTH);
+    expect(clear.frame).toBeGreaterThan(0);
+    expect(clear.frame).toBeLessThan(sim.totalFrames);
+    expect(clear.runs.length).toBeGreaterThan(0);
+    for (const run of clear.runs)
+      expect(run.to - run.from + 1).toBeGreaterThanOrEqual(TT_LINE_LENGTH);
+    expect(clear.runs.reduce((n, r) => n + r.to - r.from + 1, 0)).toBe(
+      clear.cells.length,
+    );
+    const contrib = clear.cells.filter((c) => c.kind === "contribution").length;
+    expect(clear.contributions).toBe(contrib);
+    for (const c of clear.cells) {
+      const expected =
+        c.kind === "contribution" ? (TT_LEVEL_POINTS[c.level] ?? 10) : 1;
+      expect(c.points).toBe(expected);
+      const events = sim.cellFrames[c.x]![c.y]!;
+      const idx = events.findIndex((e) => e.frame === clear.frame);
+      expect(idx).toBeGreaterThanOrEqual(TT_CLEAR_FLASH_FRAMES);
+      expect(events[idx]!.state.kind).toBe("empty");
+      expect(events[idx - 1]!.state).toEqual({
+        kind: "clearing",
+        flash: TT_CLEAR_FLASH_FRAMES - 1,
+      });
+      expect(events[idx - 2]!.state).toEqual({ kind: "clearing", flash: 0 });
+    }
+    expect(clear.scoreGain).toBe(clear.cells.reduce((n, c) => n + c.points, 0));
+    score += clear.scoreGain;
+    clearedContrib += contrib;
   }
-  for (const piece of sim.pieces) {
-    expect(piece.tracks.length).toBe(4);
-    expect(piece.landFrame).toBeGreaterThanOrEqual(piece.spawnFrame);
-    for (const track of piece.tracks) {
-      expect(track.length).toBeGreaterThan(0);
-      expect(track[track.length - 1].frame).toBeLessThanOrEqual(
-        sim.totalFrames,
+  expect(score).toBe(sim.score);
+  expect(clearedContrib).toBe(sim.clearedContributions);
+
+  for (let i = 0; i < sim.pieces.length; i++) {
+    const piece = sim.pieces[i]!;
+    expect(piece.cells.length + piece.lost).toBe(4);
+    expect(piece.rotation).toBeGreaterThanOrEqual(0);
+    expect(piece.rotation).toBeLessThan(4);
+    expect(piece.landFrame).toBeGreaterThan(piece.spawnFrame);
+    if (i > 0)
+      expect(piece.spawnFrame).toBeGreaterThanOrEqual(
+        sim.pieces[i - 1]!.landFrame,
       );
+    for (const c of piece.cells) {
+      expect(c.x).toBeGreaterThanOrEqual(0);
+      expect(c.x).toBeLessThan(board.w);
+      expect(c.y).toBeGreaterThanOrEqual(0);
+      expect(c.y).toBeLessThan(board.h);
     }
   }
-  expect(sim.fadeStart).toBeLessThanOrEqual(sim.totalFrames);
-  expect(sim.totalFrames).toBeLessThanOrEqual(142);
+
+  let maxEventFrame = 0;
+  let sawClearing = false;
+  let sawFading = false;
+  let sawFalling = false;
+  for (let x = 0; x < board.w; x++)
+    for (let y = 0; y < board.h; y++) {
+      const events = sim.cellFrames[x]![y]!;
+      expect(events.length).toBeGreaterThan(0);
+      expect(events[0]!.frame).toBe(0);
+      const isContribution = (board.levels[x]?.[y] ?? 0) > 0;
+      expect(events[0]!.state.kind).toBe(
+        isContribution ? "contribution" : "empty",
+      );
+      let leftContribution = false;
+      for (let i = 0; i < events.length; i++) {
+        const ev = events[i]!;
+        if (i > 0) expect(ev.frame).toBeGreaterThan(events[i - 1]!.frame);
+        maxEventFrame = Math.max(maxEventFrame, ev.frame);
+        if (ev.state.kind === "clearing") sawClearing = true;
+        if (ev.state.kind === "fading") {
+          sawFading = true;
+          expect(ev.state.fade).toBeGreaterThan(0);
+          expect(ev.state.fade).toBeLessThan(1);
+        }
+        if (ev.state.kind === "falling") sawFalling = true;
+        if (ev.state.kind === "contribution") {
+          expect(isContribution).toBe(true);
+          expect(leftContribution).toBe(false);
+        } else if (isContribution && i > 0) {
+          leftContribution = true;
+        }
+      }
+    }
+  expect(sawClearing).toBe(true);
+  expect(sawFalling).toBe(true);
+  expect(maxEventFrame).toBe(sim.totalFrames - 1 - TT_END_HOLD_FRAMES);
+  if (sim.fadeStartFrame !== null) {
+    expect(sim.fadeFrames).toBe(TT_FADE_FRAMES + 1);
+    expect(sawFading).toBe(true);
+    expect(sim.fadeStartFrame + sim.fadeFrames).toBeLessThan(sim.totalFrames);
+  } else {
+    expect(sim.fadeFrames).toBe(0);
+    expect(sawFading).toBe(false);
+  }
+  expect(sim.totalFrames).toBeGreaterThan(50);
+  expect(sim.totalFrames).toBeLessThanOrEqual(60000);
 });
 
 it("renders all eight arcade games with dedicated layers", () => {
