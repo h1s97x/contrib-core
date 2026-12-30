@@ -119,11 +119,25 @@ const findSpawn = (board: Board, pellets: Set<string>): Cell => {
 
 export const simulatePacman = (board: Board): PacmanSim => {
   const pelletSet = new Set<string>();
-  const powerSet = new Set<string>();
+  const powerCandidates: string[] = [];
   for (const p of board.points) {
     if (p.level > 0) {
       pelletSet.add(keyOf(p.x, p.y));
-      if (p.level >= 4) powerSet.add(keyOf(p.x, p.y));
+      if (p.level >= 4) powerCandidates.push(keyOf(p.x, p.y));
+    }
+  }
+  // 经典吃豆人每关只有少量能量豆；贡献图满档格较多时均匀抽样，
+  // 避免能量期连成一片导致幽灵全程变蓝。
+  const powerSet = new Set<string>();
+  const maxPower = 4;
+  if (powerCandidates.length <= maxPower) {
+    for (const k of powerCandidates) powerSet.add(k);
+  } else {
+    for (let i = 0; i < maxPower; i++) {
+      const idx = Math.round(
+        (i * (powerCandidates.length - 1)) / (maxPower - 1),
+      );
+      powerSet.add(powerCandidates[idx]);
     }
   }
   const pelletsRemaining = new Set(pelletSet);

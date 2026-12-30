@@ -190,7 +190,7 @@ it("renders all eight arcade games with dedicated layers", () => {
     expect(svg).toContain(`${name} arcade`);
     expect(svg).toContain(marker);
     expect(svg).toContain("prefers-reduced-motion");
-    expect(svg.length).toBeLessThan(200_000);
+    expect(svg.length).toBeLessThan(1_800_000);
     const again = renderer.createSvg(createRenderContext(grid, cells), options);
     expect(again).toBe(svg);
   }

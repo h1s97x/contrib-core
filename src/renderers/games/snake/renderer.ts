@@ -1,243 +1,165 @@
-import { h } from "../../../render/xml-utils";
 import type { RenderContext, RenderOptions, Renderer } from "../../types";
+import { boardOf } from "../shared";
 import {
-  animationRule,
-  boardOf,
-  buildArcadeSvg,
-  coverRect,
-  durationMs,
-  hexMix,
-  motionKeyframes,
-  stateKeyframes,
-} from "../shared";
+  GAP,
+  GRID_TOP,
+  PITCH,
+  blinkVisible,
+  buildSmilSvg,
+  cellCenterX,
+  cellCenterY,
+  coverCell,
+  fmt,
+  rotateAnim,
+  spriteFrames,
+  spriteUse,
+  stateAnim,
+  timelineSeconds,
+  toggleAnim,
+  translateAnim,
+} from "../smil";
 import { simulateSnake } from "./core";
 
-const center = (cell: number, i: number) => i * cell + cell / 2;
+const SNAKE = "#8250df";
+const SNAKE_DARK = "#3b0764";
+
+const HEAD_SYMBOLS = [
+  `<symbol id="sn-head-0" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="7" fill="${SNAKE}" stroke="${SNAKE_DARK}" stroke-width="1"/><circle cx="12.6" cy="7" r="2.1" fill="#fff"/><circle cx="12.6" cy="13" r="2.1" fill="#fff"/><circle cx="13.6" cy="7" r="1" fill="${SNAKE_DARK}"/><circle cx="13.6" cy="13" r="1" fill="${SNAKE_DARK}"/><path d="M16.5 10H19" fill="none" stroke="#ff4d8d" stroke-width="1.2" stroke-linecap="round"/></symbol>`,
+  `<symbol id="sn-head-1" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="14" rx="7" fill="${SNAKE}" stroke="${SNAKE_DARK}" stroke-width="1"/><circle cx="12.6" cy="7" r="2.1" fill="#fff"/><circle cx="12.6" cy="13" r="2.1" fill="#fff"/><circle cx="13.6" cy="7" r="1" fill="${SNAKE_DARK}"/><circle cx="13.6" cy="13" r="1" fill="${SNAKE_DARK}"/><path d="M16.2 10H19M19 10L17.8 8.6M19 10L17.8 11.4" fill="none" stroke="#ff4d8d" stroke-width="1.2" stroke-linecap="round"/></symbol>`,
+];
+
+const BODY_SYMBOLS = [
+  `<symbol id="sn-body-0" viewBox="0 0 20 20"><rect x="2" y="2" width="16" height="16" rx="5" fill="${SNAKE}" stroke="${SNAKE_DARK}" stroke-width="1"/><rect x="5" y="4.6" width="8" height="2" rx="1" fill="#c4a5ff" opacity=".65"/></symbol>`,
+  `<symbol id="sn-body-1" viewBox="0 0 20 20"><rect x="2" y="2" width="16" height="16" rx="5" fill="${SNAKE}" stroke="${SNAKE_DARK}" stroke-width="1"/><rect x="7" y="4.6" width="8" height="2" rx="1" fill="#c4a5ff" opacity=".65"/></symbol>`,
+  `<symbol id="sn-tail" viewBox="0 0 20 20"><rect x="4" y="4" width="12" height="12" rx="4" fill="#6e40c9" stroke="${SNAKE_DARK}" stroke-width="1"/></symbol>`,
+  `<symbol id="sn-digest" viewBox="0 0 20 20"><rect x="6" y="6" width="8" height="8" rx="3" fill="#fde68a" stroke="#b45309" stroke-width="1"/></symbol>`,
+];
 
 const snakeSvg = (
   context: RenderContext,
   options: RenderOptions,
   board: ReturnType<typeof boardOf>,
 ) => {
-  const { sizeCell, sizeDot } = options.drawOptions;
   const sim = simulateSnake(board);
   const total = sim.totalFrames;
-  const dur = durationMs(options, total);
-  const css: string[] = [
-    `.cv{fill:var(--g0);opacity:0}`,
-    `.snFrame{fill:none;stroke:#22d3ee;stroke-width:1.3;stroke-dasharray:1 5;stroke-linecap:round;opacity:.55}`,
-    `.snHud{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;font-weight:700;letter-spacing:1px}`,
-    `.snScore{fill:#0e7490}`,
-    `.snTitle{fill:#0891b2}`,
-    `.snPop{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:8px;font-weight:700;fill:#fbbf24;stroke:#78350f;stroke-width:.35;paint-order:stroke}`,
-    `.snGlint{fill:#ffffff;opacity:.65;animation:snTwinkle 1.1s ease-in-out infinite alternate}`,
-    `.snGlint.g1{animation-delay:-.28s}.snGlint.g2{animation-delay:-.55s}.snGlint.g3{animation-delay:-.82s}`,
-    `@keyframes snTwinkle{from{opacity:.2}to{opacity:.8}}`,
-    `.snSeg{stroke:#083344;stroke-width:1.2}`,
-    `.snEye{fill:#fff}`,
-    `.snPupil{fill:#083344}`,
-    `.snTongue{fill:none;stroke:#ff4d8d;stroke-width:1.15;stroke-linecap:round;transform-origin:0 0;animation:snFlick .5s steps(2) infinite alternate}`,
-    `@keyframes snFlick{from{transform:scaleX(.55)}to{transform:scaleX(1)}}`,
-    `.snDigest{fill:#fde68a;stroke:#f59e0b;stroke-width:.6}`,
+  const duration = timelineSeconds(options, total, 420);
+  const gridTop = GRID_TOP;
+  const height = gridTop + board.h * PITCH - GAP + 14;
+  const css = [
+    `.snPop{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:700;fill:#fbbf24;stroke:#78350f;stroke-width:.4;paint-order:stroke}`,
   ];
-  const body: string[] = [
-    h("rect", {
-      class: "snFrame",
-      x: -5,
-      y: -5,
-      width: (board.w * sizeCell + 10).toFixed(1),
-      height: (board.h * sizeCell + 10).toFixed(1),
-      rx: 8,
-    }),
-  ];
+  const defs = [...HEAD_SYMBOLS, ...BODY_SYMBOLS].join("");
+  const body: string[] = [];
 
-  // 食物高光：未吃时像小糖果，被覆盖后随格子一起消失。
-  for (const p of board.points) {
-    if (p.level <= 0) continue;
-    const r = p.level >= 4 ? 2.2 : 1.5;
-    body.push(
-      `<circle class="snGlint g${(p.x + p.y * 2) % 4}" cx="${center(sizeCell, p.x).toFixed(1)}" cy="${center(sizeCell, p.y).toFixed(1)}" r="${r}"/>`,
-    );
-  }
-
-  // 吃掉的格子盖成空白色。
-  sim.eaten.forEach((e, i) => {
-    const cover = coverRect(
-      `snC${i}`,
-      e.x,
-      e.y,
-      e.level,
-      e.frame,
-      total,
-      options,
-    );
-    body.push(cover.rect);
-    css.push(...cover.css);
+  // 被吃掉的食物格：到帧后用背景色盖住。
+  sim.eaten.forEach((e) => {
+    body.push(coverCell(e.x, e.y, e.frame, total, duration, gridTop));
   });
 
-  // 蛇身：按节渲染圆角方块，越靠近尾部颜色越深。
+  // 蛇身：头、身、尾均为 20px 级 symbol/use 多帧精灵。
   const segCount = sim.segmentTracks.length;
   sim.segmentTracks.forEach((track, i) => {
     if (!track.length) return;
     const points = [...track].sort((a, b) => a.frame - b.frame);
     const first = points[0];
+    const x0 = fmt(cellCenterX(first.x), 1);
+    const y0 = fmt(cellCenterY(first.y, gridTop), 1);
     const isHead = i === 0;
-    const angleOf = (frame: number) => sim.headAngles.get(frame) ?? 0;
-    const styleAt = (p: { frame: number; x: number; y: number }) =>
-      isHead
-        ? `translate(${center(sizeCell, p.x).toFixed(1)}px,${center(sizeCell, p.y).toFixed(1)}px) rotate(${angleOf(p.frame).toFixed(1)}deg)`
-        : `translate(${center(sizeCell, p.x).toFixed(1)}px,${center(sizeCell, p.y).toFixed(1)}px)`;
-    const initial = styleAt(first);
-    const seenFrame = new Set<number>();
-    const stops = points
-      .filter((p) =>
-        seenFrame.has(p.frame) ? false : (seenFrame.add(p.frame), true),
-      )
-      .filter((p) => p.frame > 0)
-      .map((p) => ({ frame: p.frame, style: `transform:${styleAt(p)}` }));
-    const trackId = `snT${i}`;
-    css.push(
-      motionKeyframes(trackId, total, `transform:${initial}`, stops),
-      animationRule(trackId, dur),
-    );
-    const t = segCount > 1 ? i / (segCount - 1) : 0;
-    const color = isHead ? "#a5f3fc" : hexMix("#22d3ee", "#0e7490", t);
-    const size = isHead ? sizeDot : sizeDot * (1 - 0.1 * t);
-    const rect = h("rect", {
-      class: "snSeg",
-      x: (-size / 2).toFixed(1),
-      y: (-size / 2).toFixed(1),
-      width: size.toFixed(1),
-      height: size.toFixed(1),
-      rx: isHead ? (size / 2).toFixed(1) : 4,
-      fill: color,
-    });
-    let inner = rect;
+    const isTail = i === segCount - 1 && segCount > 1;
+    let inner: string;
     if (isHead) {
-      inner += `<circle class="snEye" cx="2.1" cy="-2.9" r="1.55"/><circle class="snEye" cx="2.1" cy="2.9" r="1.55"/><circle class="snPupil" cx="2.8" cy="-2.9" r=".78"/><circle class="snPupil" cx="2.8" cy="2.9" r=".78"/><path class="snTongue" d="M5.4 0H9.3L11.4 -1.9M9.3 0L11.4 1.9"/>`;
-    }
-    if (first.frame > 0) {
-      const opId = `snIn${i}`;
-      css.push(
-        ...stateKeyframes(
-          opId,
-          total,
-          "opacity:0",
-          [{ frame: first.frame, style: "opacity:1" }],
-          options,
-        ),
-      );
-      body.push(
-        `<g class="${trackId}" style="transform:${initial}"><g class="${opId}" style="opacity:0">${inner}</g></g>`,
-      );
+      const angle0 = sim.headAngles.get(first.frame) ?? 0;
+      inner = `<g transform="rotate(${fmt(angle0, 1)})">${rotateAnim(
+        sim.headAngles,
+        points,
+        total,
+        duration,
+      )}${spriteFrames(["sn-head-0", "sn-head-1"], 0.36)}</g>`;
+    } else if (isTail) {
+      inner = spriteUse("sn-tail", 18);
     } else {
-      body.push(
-        `<g class="${trackId}" style="transform:${initial}">${inner}</g>`,
-      );
+      inner = spriteFrames(["sn-body-0", "sn-body-1"], 0.8);
     }
+    const appear =
+      first.frame > 0
+        ? `<g opacity="0">${toggleAnim(
+            "opacity",
+            "0",
+            [{ frame: first.frame, value: "1" }],
+            total,
+            duration,
+          )}${inner}</g>`
+        : inner;
+    body.push(
+      `<g transform="translate(${x0},${y0})">${translateAnim(
+        points,
+        total,
+        duration,
+        gridTop,
+      )}${appear}</g>`,
+    );
   });
 
-  // 消化鼓包：合并成单条轨道，任何时候只追踪最新一次进食。
+  // 消化鼓包：只保留当前最新的一颗，沿蛇身向后移动。
   if (sim.digestTrack.length && sim.digestWindows.length) {
     const first = sim.digestTrack[0];
-    const initial = `translate(${center(sizeCell, first.x).toFixed(1)}px,${center(sizeCell, first.y).toFixed(1)}px)`;
-    const stops = sim.digestTrack
-      .filter((p) => p.frame > first.frame)
-      .map((p) => ({
-        frame: p.frame,
-        style: `transform:translate(${center(sizeCell, p.x).toFixed(1)}px,${center(sizeCell, p.y).toFixed(1)}px)`,
-      }));
-    const trackId = "snDgT";
-    const opId = "snDgO";
+    const dx = fmt(cellCenterX(first.x), 1);
+    const dy = fmt(cellCenterY(first.y, gridTop), 1);
     const opStops = sim.digestWindows.flatMap((w) => [
-      { frame: w.start, style: "opacity:.9" },
-      { frame: Math.min(total, w.end + 1), style: "opacity:0" },
+      { frame: w.start, value: "1" },
+      { frame: Math.min(total - 0.01, w.end + 0.5), value: "0" },
     ]);
-    css.push(
-      motionKeyframes(trackId, total, `transform:${initial}`, stops),
-      animationRule(trackId, dur),
-      ...stateKeyframes(opId, total, "opacity:0", opStops, options),
-    );
     body.push(
-      `<g class="${opId}" style="opacity:0"><g class="${trackId}" style="transform:${initial}"><circle class="snDigest" r="4.6"/></g></g>`,
+      `<g transform="translate(${dx},${dy})" opacity="0">${translateAnim(
+        sim.digestTrack,
+        total,
+        duration,
+        gridTop,
+      )}${stateAnim("opacity", "0", opStops, total, duration)}${spriteUse(
+        "sn-digest",
+        14,
+      )}</g>`,
     );
   }
 
-  // 分数 HUD。
-  const scoreStates: { frame: number; score: number }[] = [
-    { frame: 0, score: 0 },
-  ];
-  let pending = 0;
-  for (const e of sim.scoreEvents) {
-    pending++;
-    if (pending >= 3) {
-      const last = scoreStates[scoreStates.length - 1];
-      if (last.frame === e.frame) last.score = e.score;
-      else scoreStates.push({ frame: e.frame, score: e.score });
-      pending = 0;
-    }
-  }
-  scoreStates.forEach((s, i) => {
-    const next = scoreStates[i + 1]?.frame ?? total;
-    const id = `snS${i}`;
-    if (i === 0) {
-      css.push(
-        ...stateKeyframes(
-          id,
-          total,
-          "opacity:1",
-          scoreStates.length > 1 ? [{ frame: next, style: "opacity:0" }] : [],
-          options,
-        ),
-      );
-    } else {
-      css.push(
-        ...stateKeyframes(
-          id,
-          total,
-          "opacity:0",
-          [
-            { frame: s.frame, style: "opacity:1" },
-            { frame: next, style: "opacity:0" },
-          ],
-          options,
-        ),
-      );
-    }
-    body.push(
-      `<text class="snHud snScore ${id}" style="opacity:${i === 0 ? 1 : 0}" x="4" y="-9">SCORE ${String(s.score).padStart(6, "0")}</text>`,
-    );
-  });
-  body.push(
-    `<text class="snHud snTitle" x="${(board.w * sizeCell).toFixed(1)}" y="-9" text-anchor="end">SNAKE ×${sim.length}</text>`,
-  );
-
-  // 吃食飘字，控制在 24 个以内以保持体积。
-  const step = Math.max(1, Math.ceil(sim.scoreEvents.length / 24));
+  // 吃食飘字，抽样控制数量。
+  const step = Math.max(1, Math.ceil(sim.scoreEvents.length / 20));
   sim.scoreEvents
     .filter((_, i) => i % step === 0)
-    .forEach((e, i) => {
-      const id = `snPop${i}`;
+    .slice(0, 20)
+    .forEach((e) => {
       const start = Math.max(1, e.frame);
-      const end = Math.min(total, start + 7);
-      css.push(
-        ...stateKeyframes(
-          id,
-          total,
-          "opacity:0",
-          [
-            { frame: start, style: "opacity:1" },
-            { frame: end, style: "opacity:0" },
-          ],
-          options,
-        ),
-      );
+      const end = Math.min(total - 0.01, start + 8);
       body.push(
-        `<text class="snPop ${id}" style="opacity:0" x="${center(sizeCell, e.x).toFixed(1)}" y="${(e.y * sizeCell - 1).toFixed(1)}" text-anchor="middle">${e.label}</text>`,
+        `<text class="snPop" x="${fmt(cellCenterX(e.x), 1)}" y="${fmt(
+          cellCenterY(e.y, gridTop) - 8,
+          1,
+        )}" text-anchor="middle" opacity="0">${e.label}${blinkVisible(
+          start,
+          end,
+          total,
+          duration,
+        )}</text>`,
       );
     });
 
-  return buildArcadeSvg({ context, options, name: "snake", css, body });
+  return buildSmilSvg({
+    context,
+    options,
+    name: "snake",
+    height,
+    gridTop,
+    css,
+    defs,
+    body,
+    cellDecorator: (p) =>
+      p.level > 0
+        ? `<animate attributeName="opacity" values="1;.86;1" dur="2.8s" begin="${fmt(
+            ((p.x * 5 + p.y * 3) % 14) * 0.11,
+            2,
+          )}s" repeatCount="indefinite"/>`
+        : "",
+  });
 };
 
 export const arcadeSnakeRenderer: Renderer = {

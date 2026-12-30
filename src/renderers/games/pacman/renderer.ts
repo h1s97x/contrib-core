@@ -1,231 +1,278 @@
 import type { RenderContext, RenderOptions, Renderer } from "../../types";
-import { h } from "../../../render/xml-utils";
+import { boardOf } from "../shared";
 import {
-  animationRule,
-  boardOf,
-  buildArcadeSvg,
-  coverRect,
-  durationMs,
-  keyframes,
-  stateKeyframes,
-} from "../shared";
+  GAP,
+  GRID_TOP,
+  PITCH,
+  blinkVisible,
+  buildSmilSvg,
+  cellCenterX,
+  cellCenterY,
+  coverCell,
+  fmt,
+  rotateAnim,
+  spriteFrames,
+  stateAnim,
+  timelineSeconds,
+  toggleAnim,
+  translateAnim,
+} from "../smil";
 import { simulatePacman } from "./core";
 
-const center = (cell: number, i: number) => i * cell + cell / 2;
+/** 固定迷宫横墙：落在行间 2px 缝里，不遮挡贡献格。 */
+const H_WALLS: [number, number][][] = [
+  [
+    [5, 9],
+    [20, 23],
+    [29, 32],
+    [41, 45],
+  ],
+  [
+    [0, 1],
+    [6, 9],
+    [13, 19],
+    [25, 25],
+    [27, 27],
+    [34, 39],
+    [43, 47],
+    [51, 52],
+  ],
+  [
+    [2, 3],
+    [18, 18],
+    [34, 34],
+    [49, 50],
+  ],
+  [
+    [5, 9],
+    [19, 20],
+    [25, 28],
+    [32, 33],
+  ],
+  [
+    [0, 4],
+    [10, 15],
+    [23, 26],
+    [35, 40],
+    [47, 52],
+  ],
+  [
+    [8, 11],
+    [20, 23],
+    [30, 33],
+    [42, 45],
+  ],
+];
 
-const pacSvg = (
+/** 固定迷宫竖墙：落在列间 2px 缝里。 */
+const V_WALLS: [number, number, number][] = [
+  [3, 0, 1],
+  [9, 2, 3],
+  [15, 0, 1],
+  [21, 4, 5],
+  [26, 1, 2],
+  [32, 3, 4],
+  [38, 5, 6],
+  [44, 1, 2],
+  [50, 3, 4],
+];
+
+const ghostSymbol = (
+  id: string,
+  color: string,
+  frame: number,
+  scared = false,
+) => {
+  const stroke = scared ? "#1e3a8a" : "#111827";
+  const skirt =
+    frame === 0
+      ? "M2 18V8.5C2 2.5 18 2.5 18 8.5V18L14.5 15.4L11 18L7.5 15.4L4 18Z"
+      : "M2 18L4 15.6L7.5 18L11 15.6L14.5 18L18 15.6V8.5C18 2.5 2 2.5 2 8.5Z";
+  const eyes = scared
+    ? `<rect x="5.6" y="6.6" width="3" height="3" rx=".6" fill="#fff"/><rect x="11.4" y="6.6" width="3" height="3" rx=".6" fill="#fff"/><path d="M6.5 13H8L9 11.8L10 13H11.5L12.6 14.2L13.5 13H14" fill="none" stroke="#fff" stroke-width=".8" stroke-linecap="round"/>`
+    : `<ellipse cx="7" cy="8" rx="2.4" ry="2.7" fill="#fff"/><ellipse cx="13" cy="8" rx="2.4" ry="2.7" fill="#fff"/><circle cx="7.8" cy="8.3" r="1.15" fill="#1e3a8a"/><circle cx="13.8" cy="8.3" r="1.15" fill="#1e3a8a"/>`;
+  return `<symbol id="${id}" viewBox="0 0 20 20"><path d="${skirt}" fill="${color}" stroke="${stroke}" stroke-width="1" stroke-linejoin="round"/>${eyes}</symbol>`;
+};
+
+const PAC_SYMBOLS = [
+  `<symbol id="pm-pac-0" viewBox="0 0 20 20"><path d="M10 10L19 6.2A9 9 0 1 1 19 13.8Z" fill="#ffd23f" stroke="#b45309" stroke-width="1" stroke-linejoin="round"/><circle cx="10.6" cy="5.4" r="1.05" fill="#7c2d12"/></symbol>`,
+  `<symbol id="pm-pac-1" viewBox="0 0 20 20"><path d="M10 10L19 9A9 9 0 1 1 19 11Z" fill="#ffd23f" stroke="#b45309" stroke-width="1" stroke-linejoin="round"/><circle cx="10.6" cy="5.4" r="1.05" fill="#7c2d12"/></symbol>`,
+];
+
+const mazeRects = (w: number, h: number, gridTop: number) => {
+  const scale = w / 53;
+  const out: string[] = [
+    `<rect class="pmWall" x="0" y="${gridTop - 4}" width="${fmt(w * PITCH, 0)}" height="${GAP}"/>`,
+    `<rect class="pmWall" x="0" y="${gridTop + h * PITCH - GAP}" width="${fmt(w * PITCH, 0)}" height="${GAP}"/>`,
+  ];
+  for (let r = 0; r < h - 1; r++) {
+    for (const [a, b] of H_WALLS[r % H_WALLS.length]) {
+      const from = Math.max(0, Math.min(w - 1, Math.round(a * scale)));
+      const to = Math.max(from, Math.min(w - 1, Math.round(b * scale)));
+      out.push(
+        `<rect class="pmWall" x="${from * PITCH}" y="${
+          gridTop + r * PITCH + 20
+        }" width="${(to - from + 1) * PITCH}" height="${GAP}"/>`,
+      );
+    }
+  }
+  for (const [c, r0, r1] of V_WALLS) {
+    const col = Math.max(0, Math.min(w - 2, Math.round(c * scale)));
+    const top = Math.max(0, Math.min(h - 1, r0));
+    const bottom = Math.max(top, Math.min(h - 1, r1));
+    out.push(
+      `<rect class="pmWall" x="${col * PITCH + 20}" y="${
+        gridTop + top * PITCH
+      }" width="${GAP}" height="${(bottom - top + 1) * PITCH - GAP}"/>`,
+    );
+  }
+  return out;
+};
+
+const pacmanSvg = (
   context: RenderContext,
   options: RenderOptions,
   board: ReturnType<typeof boardOf>,
 ) => {
-  const { sizeCell } = options.drawOptions;
   const sim = simulatePacman(board);
   const total = sim.totalFrames;
-  const dur = durationMs(options, total);
-  const css: string[] = [
-    `.cv{fill:var(--g0);opacity:0}`,
-    `.pmFrame{fill:none;stroke:#3b82f6;stroke-width:1.4;stroke-dasharray:3 4;opacity:.55}`,
-    `.pmHud{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;font-weight:700;letter-spacing:1px}`,
-    `.pmScore{fill:#f59e0b}`,
-    `.pmTitle{fill:#ef4444}`,
-    `.pmPop{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:8px;font-weight:700;fill:#fbbf24;stroke:#92400e;stroke-width:.35;paint-order:stroke}`,
-    `.pmPacBody{fill:#ffd23f;stroke:#b45309;stroke-width:.8}`,
-    `.pmPacEye{fill:#7c2d12}`,
-    `.pmPacMouth{fill:var(--bg);transform-origin:0 0;animation:pmChomp .16s steps(2) infinite alternate}`,
-    `@keyframes pmChomp{from{transform:scaleY(.12)}to{transform:scaleY(1)}}`,
-    `.pmGhostBody{stroke:#00000033;stroke-width:.6}`,
-    `.pmGhostEye{fill:#fff}`,
-    `.pmGhostPupil{fill:#1e3a8a}`,
-    `.pmPellet{fill:#ffd23f;stroke:#b45309;stroke-width:1.1;stroke-opacity:.35;animation:pmGlow .7s ease-in-out infinite alternate}`,
-    `@keyframes pmGlow{to{stroke-opacity:1}}`,
+  const duration = timelineSeconds(options, total, 1000);
+  const gridTop = GRID_TOP;
+  const height = gridTop + board.h * PITCH - GAP + 14;
+  const css = [
+    `.pmWall{fill:var(--wall)}`,
+    `.pmPower{fill:none;stroke:#f59e0b;stroke-width:2}`,
+    `.pmPop{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;font-weight:700;fill:#fbbf24;stroke:#78350f;stroke-width:.4;paint-order:stroke}`,
   ];
-  const body: string[] = [
-    h("rect", {
-      class: "pmFrame",
-      x: -5,
-      y: -5,
-      width: (board.w * sizeCell + 10).toFixed(1),
-      height: (board.h * sizeCell + 10).toFixed(1),
-      rx: 8,
-    }),
-  ];
+  const defs = [
+    ...PAC_SYMBOLS,
+    ...sim.ghosts.flatMap((g, i) => [
+      ghostSymbol(`pm-g${i}-0`, g.color, 0),
+      ghostSymbol(`pm-g${i}-1`, g.color, 1),
+      ghostSymbol(`pm-b${i}-0`, "#2b4cff", 0, true),
+      ghostSymbol(`pm-b${i}-1`, "#2b4cff", 1, true),
+    ]),
+  ].join("");
 
-  // 被吃掉的豆子格：到对应帧后用空白色盖住。
-  sim.eaten.forEach((e, i) => {
-    const { rect, css: cellCss } = coverRect(
-      `pmC${i}`,
-      e.x,
-      e.y,
-      e.level,
-      e.frame,
-      total,
-      options,
-    );
-    body.push(rect);
-    css.push(...cellCss);
+  const body: string[] = [];
+  body.push(...mazeRects(board.w, board.h, gridTop));
+
+  // 吃掉的豆子格：到帧后用空白色盖住。
+  sim.eaten.forEach((e) => {
+    body.push(coverCell(e.x, e.y, e.frame, total, duration, gridTop));
   });
 
-  // 能量豆：闪烁圆环，被吃后隐藏。
-  const powerCells = board.points.filter((p) => p.level >= 4);
-  powerCells.forEach((p, i) => {
-    const eatenAt = sim.eaten.find(
-      (e) => e.x === p.x && e.y === p.y && e.power,
-    );
-    const id = `pmP${i}`;
-    if (eatenAt) {
-      css.push(
-        ...stateKeyframes(
-          id,
+  // 能量豆：外圈脉冲，被吃掉时隐藏。
+  for (const p of board.points) {
+    if (p.level < 4) continue;
+    const eaten = sim.eaten.find((e) => e.x === p.x && e.y === p.y && e.power);
+    const cx = fmt(cellCenterX(p.x), 1);
+    const cy = fmt(cellCenterY(p.y, gridTop), 1);
+    const hide = eaten
+      ? toggleAnim(
+          "opacity",
+          "1",
+          [{ frame: eaten.frame, value: "0" }],
           total,
-          "opacity:1",
-          [{ frame: eatenAt.frame, style: "opacity:0" }],
-          options,
-        ),
-      );
-    }
+          duration,
+        )
+      : "";
     body.push(
-      `<g${eatenAt ? ` class="${id}" style="opacity:1"` : ""}><circle class="pmPellet" cx="${center(sizeCell, p.x).toFixed(1)}" cy="${center(sizeCell, p.y).toFixed(1)}" r="5.4" fill="none"/></g>`,
+      `<g opacity="1">${hide}<circle class="pmPower" cx="${cx}" cy="${cy}" r="8.4"><animate attributeName="opacity" values=".2;1;.2" dur=".9s" repeatCount="indefinite"/></circle></g>`,
     );
-  });
-
-  // 吃豆人本体：圆 + 眼 + 会张合的嘴；位移/转向由关键帧驱动。
-  const pacInitial = `translate(${center(sizeCell, sim.pac[0].x).toFixed(1)}px,${center(sizeCell, sim.pac[0].y).toFixed(1)}px) rotate(${sim.pac[0].angle}deg)`;
-  const pacByFrame = new Map<number, string>();
-  for (const p of sim.pac)
-    pacByFrame.set(
-      p.frame,
-      `transform:translate(${center(sizeCell, p.x).toFixed(1)}px,${center(sizeCell, p.y).toFixed(1)}px) rotate(${p.angle.toFixed(1)}deg)`,
-    );
-  const pacStops = Array.from(pacByFrame.entries())
-    .filter(([frame]) => frame > 0)
-    .map(([frame, style]) => ({ frame, style }));
-  css.push(
-    keyframes("pmPacTrack", total, `transform:${pacInitial}`, pacStops),
-    animationRule("pmPacTrack", dur),
-  );
-  body.push(
-    `<g class="pmPacTrack" style="transform:${pacInitial}"><circle class="pmPacBody" r="6.3"/><circle class="pmPacEye" cx="1.7" cy="-3.2" r="1.05"/><path class="pmPacMouth" d="M0 0L8.8 -4.8L8.8 4.8Z"/></g>`,
-  );
-
-  // 四个幽灵：经典目标追踪 + 能量豆变蓝 + 被吃隐身回巢。
-  sim.ghosts.forEach((g, i) => {
-    const initial = `translate(${center(sizeCell, g.points[0].x).toFixed(1)}px,${center(sizeCell, g.points[0].y).toFixed(1)}px)`;
-    const byFrame = new Map<number, string>();
-    for (const p of g.points)
-      byFrame.set(
-        p.frame,
-        `transform:translate(${center(sizeCell, p.x).toFixed(1)}px,${center(sizeCell, p.y).toFixed(1)}px)`,
-      );
-    const stops = Array.from(byFrame.entries())
-      .filter(([frame]) => frame > 0)
-      .map(([frame, style]) => ({ frame, style }));
-    const trackId = `pmGT${i}`;
-    css.push(
-      keyframes(trackId, total, `transform:${initial}`, stops),
-      animationRule(trackId, dur),
-    );
-
-    const fillId = `pmGF${i}`;
-    const fillStops: { frame: number; style: string }[] = [];
-    for (const w of sim.powerWindows) {
-      fillStops.push(
-        { frame: w.start, style: "fill:#2b4cff" },
-        { frame: Math.min(total, w.end + 1), style: `fill:${g.color}` },
-      );
-    }
-    css.push(`.${fillId}{fill:${g.color}}`);
-    if (fillStops.length)
-      css.push(
-        ...stateKeyframes(fillId, total, `fill:${g.color}`, fillStops, options),
-      );
-
-    const opacityStops: { frame: number; style: string }[] = [];
-    for (const w of g.dead) {
-      opacityStops.push(
-        { frame: w.start, style: "opacity:0" },
-        { frame: Math.min(total, w.end), style: "opacity:1" },
-      );
-    }
-    let opacityClass = "";
-    if (opacityStops.length) {
-      const opacityId = `pmGO${i}`;
-      css.push(
-        ...stateKeyframes(opacityId, total, "opacity:1", opacityStops, options),
-      );
-      opacityClass = ` ${opacityId}`;
-    }
-
-    body.push(
-      `<g class="${trackId}" style="transform:${initial}"><g class="pmGhostWrap${opacityClass}" style="opacity:1"><path class="pmGhostBody ${fillId}" fill="${g.color}" d="M-5.8 5.6V-1C-5.8 -6.2 5.8 -6.2 5.8 -1V5.6L3.4 3.6L1.1 5.6L-1.1 3.6L-3.4 5.6Z"/><ellipse class="pmGhostEye" cx="-2.1" cy="-1.5" rx="1.9" ry="2.6"/><ellipse class="pmGhostEye" cx="2.1" cy="-1.5" rx="1.9" ry="2.6"/><circle class="pmGhostPupil" cx="-1.7" cy="-1.2" r=".95"/><circle class="pmGhostPupil" cx="2.5" cy="-1.2" r=".95"/></g></g>`,
-    );
-  });
-
-  // 分数 HUD：每 4 次得分或吃幽灵/能量豆时切换一张数字文本。
-  const scoreStates: { frame: number; score: number }[] = [
-    { frame: 0, score: 0 },
-  ];
-  let pending = 0;
-  for (const e of sim.scoreEvents) {
-    pending++;
-    if (pending >= 4 || e.label !== "+10") {
-      const last = scoreStates[scoreStates.length - 1];
-      if (last.frame === e.frame) last.score = e.score;
-      else scoreStates.push({ frame: e.frame, score: e.score });
-      pending = 0;
-    }
   }
-  scoreStates.forEach((s, i) => {
-    const next = scoreStates[i + 1]?.frame ?? total;
-    const id = `pmS${i}`;
-    const stops: { frame: number; style: string }[] = [];
-    if (i === 0) {
-      if (scoreStates.length > 1)
-        stops.push({ frame: next, style: "opacity:0" });
-      css.push(...stateKeyframes(id, total, "opacity:1", stops, options));
-    } else {
-      stops.push(
-        { frame: s.frame, style: "opacity:1" },
-        { frame: next, style: "opacity:0" },
-      );
-      css.push(...stateKeyframes(id, total, "opacity:0", stops, options));
-    }
-    body.push(
-      `<text class="pmHud pmScore ${id}" style="opacity:${i === 0 ? 1 : 0}" x="4" y="-9">SCORE ${String(s.score).padStart(6, "0")}</text>`,
-    );
-  });
+
+  // 吃豆人：位移 + 转向 + 张嘴两帧。
+  const pac0 = sim.pac[0];
+  const pacX0 = fmt(cellCenterX(pac0.x), 1);
+  const pacY0 = fmt(cellCenterY(pac0.y, gridTop), 1);
+  const pacAngles = new Map<number, number>();
+  for (const p of sim.pac) pacAngles.set(p.frame, p.angle);
   body.push(
-    `<text class="pmHud pmTitle" x="${(board.w * sizeCell).toFixed(1)}" y="-9" text-anchor="end">PAC-MAN</text>`,
+    `<g transform="translate(${pacX0},${pacY0})">${translateAnim(
+      sim.pac,
+      total,
+      duration,
+      gridTop,
+    )}<g transform="rotate(${fmt(pac0.angle, 1)})">${rotateAnim(
+      pacAngles,
+      sim.pac,
+      total,
+      duration,
+    )}${spriteFrames(["pm-pac-0", "pm-pac-1"], 0.32)}</g></g>`,
   );
 
-  // 吃幽灵 / 能量豆时飘字。
-  const pops = sim.scoreEvents.filter((e) => e.label !== "+10");
-  pops.slice(0, 10).forEach((e, i) => {
-    const id = `pmPop${i}`;
-    const start = Math.max(1, e.frame);
-    const end = Math.min(total, start + 9);
-    css.push(
-      ...stateKeyframes(
-        id,
-        total,
-        "opacity:0",
-        [
-          { frame: start, style: "opacity:1" },
-          { frame: end, style: "opacity:0" },
-        ],
-        options,
-      ),
-    );
+  // 四只幽灵：各自追踪轨道、两帧飘动、能量期变蓝、被吃暂隐。
+  sim.ghosts.forEach((g, i) => {
+    const first = g.points[0];
+    const gx = fmt(cellCenterX(first.x), 1);
+    const gy = fmt(cellCenterY(first.y, gridTop), 1);
+    const deadStops = g.dead.flatMap((w) => [
+      { frame: w.start, value: "0" },
+      { frame: w.end, value: "1" },
+    ]);
+    const deadWrap = deadStops.length
+      ? stateAnim("opacity", "1", deadStops, total, duration)
+      : "";
+    const blueStops = sim.powerWindows.flatMap((w) => [
+      { frame: w.start, value: "1" },
+      { frame: w.end, value: "0" },
+    ]);
+    const blueWrap = blueStops.length
+      ? stateAnim("opacity", "0", blueStops, total, duration)
+      : "";
     body.push(
-      `<text class="pmPop ${id}" style="opacity:0" x="${center(sizeCell, e.x).toFixed(1)}" y="${(e.y * sizeCell - 1).toFixed(1)}" text-anchor="middle">${e.label}</text>`,
+      `<g transform="translate(${gx},${gy})">${translateAnim(
+        g.points,
+        total,
+        duration,
+        gridTop,
+      )}<g opacity="1">${deadWrap}<g opacity="1">${spriteFrames(
+        [`pm-g${i}-0`, `pm-g${i}-1`],
+        0.42,
+      )}</g><g opacity="0">${blueWrap}${spriteFrames(
+        [`pm-b${i}-0`, `pm-b${i}-1`],
+        0.26,
+      )}</g></g></g>`,
     );
   });
 
-  return buildArcadeSvg({
+  // 能量豆 / 吃幽灵的短时飘字。
+  sim.scoreEvents
+    .filter((e) => e.label !== "+10")
+    .slice(0, 16)
+    .forEach((e) => {
+      const start = Math.max(1, e.frame);
+      const end = Math.min(total - 0.01, start + 10);
+      body.push(
+        `<text class="pmPop" x="${fmt(cellCenterX(e.x), 1)}" y="${fmt(
+          cellCenterY(e.y, gridTop) - 8,
+          1,
+        )}" text-anchor="middle" opacity="0">${e.label}${blinkVisible(
+          start,
+          end,
+          total,
+          duration,
+        )}</text>`,
+      );
+    });
+
+  return buildSmilSvg({
     context,
     options,
     name: "pacman",
+    height,
+    gridTop,
     css,
+    defs,
     body,
+    cellDecorator: (p) =>
+      p.level > 0
+        ? `<animate attributeName="opacity" values="1;.86;1" dur="2.4s" begin="${fmt(
+            ((p.x * 7 + p.y) % 12) * 0.13,
+            2,
+          )}s" repeatCount="indefinite"/>`
+        : "",
   });
 };
 
@@ -233,6 +280,6 @@ export const pacmanRenderer: Renderer = {
   name: "pacman",
   createSvg: (context, options) => {
     const board = boardOf(context.grid, context.cells);
-    return pacSvg(context, options, board);
+    return pacmanSvg(context, options, board);
   },
 };
