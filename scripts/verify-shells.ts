@@ -23,7 +23,7 @@ let failed = 0;
 const rows: string[] = [];
 
 for (const g of shellTargets) {
-  const dir = path.join(outDir, g.shellRepo.split("/").at(-1) ?? g.name);
+  const dir = path.join(outDir, `contrib-arcade-${g.name}`);
   const problems: string[] = [];
   const light = path.join(dir, `${g.name}.svg`);
   const dark = path.join(dir, `${g.name}-dark.svg`);

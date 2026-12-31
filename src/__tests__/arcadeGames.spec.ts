@@ -5,10 +5,10 @@ import { bombermanRenderer } from "../renderers/games/bomberman/renderer";
 import { simulateBreakout } from "../renderers/games/breakout/core";
 import { breakoutRenderer } from "../renderers/games/breakout/renderer";
 import {
-  SPACE_INVADERS_MAX_FRAMES,
-  simulateSpaceInvaders,
-} from "../renderers/games/space-invaders/core";
-import { spaceInvadersRenderer } from "../renderers/games/space-invaders/renderer";
+  GALAGA_MAX_FRAMES,
+  simulateGalaga,
+} from "../renderers/games/galaga/core";
+import { galagaRenderer } from "../renderers/games/galaga/renderer";
 import {
   MS_END_HOLD,
   MS_MAX_MOVE_FRAMES,
@@ -411,7 +411,7 @@ it("renders all eight arcade games with dedicated layers", () => {
   for (const [name, marker, renderer] of [
     ["breakout", "bkBallT", breakoutRenderer],
     ["tetris", "ttFrame", tetrisRenderer],
-    ["space-invaders", "glShipT", spaceInvadersRenderer],
+    ["galaga", "glShipT", galagaRenderer],
     ["minesweeper", "msFrame", minesweeperRenderer],
     ["puzzle-bobble", "pbShT", puzzleBobbleRenderer],
     ["bomberman", "bmPlT", bombermanRenderer],
@@ -427,12 +427,10 @@ it("renders all eight arcade games with dedicated layers", () => {
   }
 });
 
-it("simulates space-invaders with tiered HP, multi-bullet fire and wave phases", () => {
+it("simulates galaga with tiered HP, multi-bullet fire and wave phases", () => {
   const board = demoBoard();
-  const sim = simulateSpaceInvaders(board);
-  expect(JSON.stringify(simulateSpaceInvaders(board))).toBe(
-    JSON.stringify(sim),
-  );
+  const sim = simulateGalaga(board);
+  expect(JSON.stringify(simulateGalaga(board))).toBe(JSON.stringify(sim));
 
   const active = board.points.filter((p) => p.level > 0);
   expect(sim.enemyCount).toBe(active.length);
@@ -498,10 +496,10 @@ it("simulates space-invaders with tiered HP, multi-bullet fire and wave phases",
   for (let i = 1; i < sim.ship.length; i++) {
     expect(sim.ship[i].frame).toBeGreaterThan(sim.ship[i - 1].frame);
   }
-  expect(sim.totalFrames).toBeLessThanOrEqual(SPACE_INVADERS_MAX_FRAMES);
+  expect(sim.totalFrames).toBeLessThanOrEqual(GALAGA_MAX_FRAMES);
 });
 
-it("clears a sparse space-invaders board and downgrades enemy kind with HP", () => {
+it("clears a sparse galaga board and downgrades enemy kind with HP", () => {
   const board: Board = {
     w: 5,
     h: 3,
@@ -514,7 +512,7 @@ it("clears a sparse space-invaders board and downgrades enemy kind with HP", () 
     ],
     points: [],
   };
-  const sim = simulateSpaceInvaders(board);
+  const sim = simulateGalaga(board);
   expect(sim.enemyCount).toBe(5);
   expect(sim.totalHp).toBe(8);
   expect(sim.kills).toBe(sim.enemyCount);
@@ -523,7 +521,7 @@ it("clears a sparse space-invaders board and downgrades enemy kind with HP", () 
   expect(sim.hitCount).toBe(sim.totalHp);
   expect(sim.bursts.length).toBe(sim.totalHp);
   expect(sim.bursts.filter((b) => b.dead).length).toBe(sim.enemyCount);
-  expect(sim.totalFrames).toBeLessThan(SPACE_INVADERS_MAX_FRAMES);
+  expect(sim.totalFrames).toBeLessThan(GALAGA_MAX_FRAMES);
 
   const boss = sim.enemies.find((e) => e.tier === 3)!;
   expect(boss.stages.map((s) => s.kind)).toEqual(["boss", "cluster", "drone"]);

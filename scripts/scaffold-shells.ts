@@ -23,10 +23,8 @@ const owner = arg("owner", "h1s97x");
 // 发布时由 publish-shells.sh 注入不可变 tag；本地开发默认跟随 main。
 const coreRef = arg("core-ref", process.env.CORE_REF ?? "main");
 
-// 壳仓库名以 src/games.ts 的 shellRepo 为准：多数是 contrib-arcade-<game>，
-// space-invaders 例外（contrib-space-invaders）。
-const shellName = (game: (typeof shellTargets)[number]) =>
-  game.shellRepo.split("/").at(-1) ?? game.name;
+// contrib- 前缀与既有项目一致；arcade 标记这 8 个街机游戏这一组
+const shellName = (game: string) => `contrib-arcade-${game}`;
 
 const walk = (dir: string): string[] =>
   fs
@@ -46,7 +44,7 @@ const render = (template: string, values: Record<string, string>) =>
 const templates = walk(templateDir);
 
 for (const game of shellTargets) {
-  const name = shellName(game);
+  const name = shellName(game.name);
   const target = path.join(outDir, name);
   // 重新生成前先清空，避免模板删除文件后旧产物被静默带入分发仓库。
   fs.rmSync(target, { recursive: true, force: true });

@@ -67,7 +67,7 @@ export const breakout: GameplayFactory = (grid, cells) => {
 };
 
 /** 太空射击：飞船在底行往返，周期性向上发射激光，命中最高的贡献格。 */
-export const spaceInvaders: GameplayFactory = (grid, cells) => {
+export const galaga: GameplayFactory = (grid, cells) => {
   const b = boardOf(grid, cells);
   const events: FrameEvent[] = [];
   const ship = actor("ship");

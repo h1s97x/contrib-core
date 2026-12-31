@@ -83,7 +83,7 @@ const writePair = (dir: string, name: RendererName, filePrefix: string) => {
 
 if (shellMode) {
   for (const g of shellTargets) {
-    const dir = path.join(outDir, g.shellRepo.split("/").at(-1) ?? g.name);
+    const dir = path.join(outDir, `contrib-arcade-${g.name}`);
     writePair(dir, g.name as RendererName, g.name);
   }
 } else {
