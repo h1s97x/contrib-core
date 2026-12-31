@@ -159,7 +159,7 @@ test -s /tmp/mcd-annual-review.html
   校验流水线，不生成、不提交、不发布任何文件。
 
 仓库：`contrib-arcade-pacman`、`contrib-arcade-breakout`、
-`contrib-arcade-galaga`、`contrib-arcade-puzzle-bobble`、
+`contrib-space-invaders`、`contrib-arcade-puzzle-bobble`、
 `contrib-arcade-bomberman`、`contrib-arcade-minesweeper`、
 `contrib-arcade-snake`、`contrib-arcade-tetris`。
 
@@ -177,7 +177,7 @@ test -s /tmp/mcd-annual-review.html
 | `contrib-snake` | `bun` | 无 build；保留 sync/tag 流水线 |
 | `contrib-arcade-pacman` | `shell-static` | 静态文件 + SVG 快速校验 |
 | `contrib-arcade-breakout` | `shell-static` | 同上 |
-| `contrib-arcade-galaga` | `shell-static` | 同上 |
+| `contrib-space-invaders` | `shell-static` | 同上 |
 | `contrib-arcade-puzzle-bobble` | `shell-static` | 同上 |
 | `contrib-arcade-bomberman` | `shell-static` | 同上 |
 | `contrib-arcade-minesweeper` | `shell-static` | 同上 |

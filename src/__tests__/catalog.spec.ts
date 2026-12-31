@@ -22,15 +22,23 @@ it("follows the contrib naming scheme", () => {
   expect(CORE_REPO).toBe("h1s97x/contrib-core");
   expect(
     arcadeGames.every(
-      (g) => g.shellRepo === `h1s97x/plugins/contrib-arcade-${g.name}`,
+      (g) =>
+        g.shellRepo ===
+        (g.name === "space-invaders"
+          ? "h1s97x/plugins/contrib-space-invaders"
+          : `h1s97x/plugins/contrib-arcade-${g.name}`),
     ),
   ).toBe(true);
   expect(getGame("pacman")?.shellRepo).toBe(
     "h1s97x/plugins/contrib-arcade-pacman",
   );
+  expect(getGame("space-invaders")?.shellRepo).toBe(
+    "h1s97x/plugins/contrib-space-invaders",
+  );
   // snake 由现有 contrib-snake 改名而来，不新建仓库
   expect(newShellNames).toHaveLength(7);
   expect(newShellNames).not.toContain("contrib-arcade-snake");
+  expect(newShellNames).toContain("contrib-space-invaders");
 });
 
 it("lets each renderer declare its own default palette", () => {

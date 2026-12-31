@@ -33,11 +33,11 @@ export const arcadeGames = [
     shellRepo: "h1s97x/plugins/contrib-arcade-breakout",
   },
   {
-    name: "galaga",
-    label: "Galaga",
+    name: "space-invaders",
+    label: "Space Invaders",
     status: "ready",
     summary: "A fighter ship clears the contribution grid with lasers.",
-    shellRepo: "h1s97x/plugins/contrib-arcade-galaga",
+    shellRepo: "h1s97x/plugins/contrib-space-invaders",
   },
   {
     name: "puzzle-bobble",

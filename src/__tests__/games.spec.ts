@@ -7,7 +7,7 @@ it("lists exactly the eight arcade games", () => {
   expect(gameNames).toEqual([
     "pacman",
     "breakout",
-    "galaga",
+    "space-invaders",
     "puzzle-bobble",
     "bomberman",
     "minesweeper",
@@ -22,7 +22,7 @@ it("lists exactly the eight arcade games", () => {
 it("resolves every game and rejects unknown renderers", () => {
   for (const name of gameNames) expect(resolveRenderer(name)).toBe(name);
   expect(() => resolveRenderer("tree")).toThrow(/unsupported renderer/);
-  expect(getGame("Galaga")?.label).toBe("Galaga");
+  expect(getGame("space-invaders")?.label).toBe("Space Invaders");
 });
 
 it("accepts game as an alias of renderer", () => {

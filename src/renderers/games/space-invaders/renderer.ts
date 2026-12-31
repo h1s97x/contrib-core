@@ -15,10 +15,10 @@ import {
   timelineSeconds,
 } from "../smil";
 import {
-  simulateGalaga,
-  type GalagaBurst,
-  type GalagaEnemy,
-  type GalagaKind,
+  simulateSpaceInvaders,
+  type SpaceInvadersBurst,
+  type SpaceInvadersEnemy,
+  type SpaceInvadersKind,
 } from "./core";
 
 /** 错峰周期与列分组：相邻 3 列同相位，组间差 1 帧，形成扫过的波浪。 */
@@ -138,7 +138,7 @@ const SCENE_CSS = [
 
 /** 8×8 点阵：'#' 主色、'+' 高光、'-' 阴影、'.' 透明；三型各两帧。 */
 const ENEMY_SPRITES: Record<
-  GalagaKind,
+  SpaceInvadersKind,
   readonly [readonly string[], readonly string[]]
 > = {
   drone: [
@@ -209,7 +209,7 @@ const ENEMY_SPRITES: Record<
   ],
 };
 
-const KIND_CLASS: Record<GalagaKind, string> = {
+const KIND_CLASS: Record<SpaceInvadersKind, string> = {
   drone: "glDrone",
   cluster: "glCluster",
   boss: "glBoss",
@@ -217,7 +217,7 @@ const KIND_CLASS: Record<GalagaKind, string> = {
 
 const enemyDefs = () => {
   const px = CELL / 8;
-  return (Object.keys(ENEMY_SPRITES) as GalagaKind[])
+  return (Object.keys(ENEMY_SPRITES) as SpaceInvadersKind[])
     .flatMap((kind) => {
       const base = KIND_CLASS[kind];
       return ([0, 1] as const).map((frame) => {
@@ -329,7 +329,7 @@ const windowAnim = (
 };
 
 const enemyMarkup = (
-  enemy: GalagaEnemy,
+  enemy: SpaceInvadersEnemy,
   total: number,
   duration: number,
   frameSec: number,
@@ -391,7 +391,7 @@ const segmentKeyed = (
 };
 
 const burstMarkup = (
-  burst: GalagaBurst,
+  burst: SpaceInvadersBurst,
   total: number,
   duration: number,
   gridTop: number,
@@ -440,12 +440,12 @@ const burstMarkup = (
   )})"><use href="#gl-burst-${burst.particles}" width="${size}" height="${size}" x="${-half}" y="${-half}"/></g></g></g></g>`;
 };
 
-const galagaSvg = (
+const spaceInvadersSvg = (
   context: RenderContext,
   options: RenderOptions,
   board: ReturnType<typeof boardOf>,
 ) => {
-  const sim = simulateGalaga(board);
+  const sim = simulateSpaceInvaders(board);
   const total = sim.totalFrames;
   const duration = timelineSeconds(options, total, 50);
   const frameSec = duration / Math.max(1, total);
@@ -533,7 +533,7 @@ const galagaSvg = (
   return buildSmilSvg({
     context,
     options,
-    name: "galaga",
+    name: "space-invaders",
     height,
     gridTop,
     css,
@@ -543,10 +543,10 @@ const galagaSvg = (
   });
 };
 
-export const galagaRenderer: Renderer = {
-  name: "galaga",
+export const spaceInvadersRenderer: Renderer = {
+  name: "space-invaders",
   createSvg: (context, options) => {
     const board = boardOf(context.grid, context.cells);
-    return galagaSvg(context, options, board);
+    return spaceInvadersSvg(context, options, board);
   },
 };

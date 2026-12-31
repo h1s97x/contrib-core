@@ -59,9 +59,9 @@ globally, or per output with `?renderer=<name>` (the per-output value wins).
   both light and dark themes in one SVG and skips the solver entirely.
 
 The eight arcade game renderers listed under [Architecture](#architecture-core--thin-shells)
-(`pacman`, `breakout`, `galaga`, `puzzle-bobble`, `bomberman`, `minesweeper`,
-`snake`, `tetris`) are also registered; select any of them with `renderer` or
-`?renderer=`.
+(`pacman`, `breakout`, `space-invaders`, `puzzle-bobble`, `bomberman`,
+`minesweeper`, `snake`, `tetris`) are also registered; select any of them
+with `renderer` or `?renderer=`.
 
 `mosaic` defaults to its own `mosaic` / `mosaic-dark` palettes; any other
 `?palette=` still works. A `-dark` palette produces a dark-only SVG for
@@ -84,16 +84,19 @@ repository with its own README, issues, preview and maintainers, but fixes one
 is duplicated. The snake shell is `contrib-arcade-snake`, renamed from the
 existing `contrib-snake` repository; it no longer contains any core source.
 
-| Game          | Shell repo (CNB)                                | Status |
-| ------------- | ----------------------------------------------- | ------ |
-| Pac-Man       | `h1s97x/plugins/contrib-arcade-pacman`          | ready  |
-| Breakout      | `h1s97x/plugins/contrib-arcade-breakout`        | ready  |
-| Galaga        | `h1s97x/plugins/contrib-arcade-galaga`          | ready  |
-| Puzzle Bobble | `h1s97x/plugins/contrib-arcade-puzzle-bobble`   | ready  |
-| Bomberman     | `h1s97x/plugins/contrib-arcade-bomberman`       | ready  |
-| Minesweeper   | `h1s97x/plugins/contrib-arcade-minesweeper`     | ready  |
-| Snake         | `h1s97x/plugins/contrib-arcade-snake`           | ready  |
-| Tetris        | `h1s97x/plugins/contrib-arcade-tetris`          | ready  |
+| Game           | Shell repo (CNB)                              | Status |
+| -------------- | --------------------------------------------- | ------ |
+| Pac-Man        | `h1s97x/plugins/contrib-arcade-pacman`        | ready  |
+| Breakout       | `h1s97x/plugins/contrib-arcade-breakout`      | ready  |
+| Space Invaders | `h1s97x/plugins/contrib-space-invaders`       | ready  |
+| Puzzle Bobble  | `h1s97x/plugins/contrib-arcade-puzzle-bobble` | ready  |
+| Bomberman      | `h1s97x/plugins/contrib-arcade-bomberman`     | ready  |
+| Minesweeper    | `h1s97x/plugins/contrib-arcade-minesweeper`   | ready  |
+| Snake          | `h1s97x/plugins/contrib-arcade-snake`         | ready  |
+| Tetris         | `h1s97x/plugins/contrib-arcade-tetris`        | ready  |
+
+The Space Invaders shell is `contrib-space-invaders`, renamed from
+`contrib-arcade-galaga` (same renderer, new name).
 
 `mosaic` stays a skin in the core rather than becoming a ninth shell.
 
@@ -274,7 +277,7 @@ main:
 | `token`     | platform token (`CNB_TOKEN` is injected in CNB pipelines)             | —           |
 | `days`      | contribution window in days                                           | `365`       |
 | `metric`    | `score` / `commit` (CNB only)                                         | `score`     |
-| `renderer`  | any registered renderer: `snake` / `mosaic` / `pacman` / `breakout` / `galaga` / `puzzle-bobble` / `bomberman` / `minesweeper` / `tetris` | `snake`     |
+| `renderer`  | any registered renderer: `snake` / `mosaic` / `pacman` / `breakout` / `space-invaders` / `puzzle-bobble` / `bomberman` / `minesweeper` / `tetris` | `snake`     |
 | `theme`     | `light` / `dark` / `both`                                             | `both`      |
 | `output`    | base output file; `both` also writes `<name>-dark.svg`                | `snake.svg` |
 | `outputs`   | multi-line output list with query options; overrides `theme`/`output` | —           |

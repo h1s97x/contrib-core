@@ -63,7 +63,7 @@ remote_main_sha() {
 }
 
 preflight_failures=()
-for dir in "$SHELLS_DIR"/contrib-arcade-*; do
+for dir in "$SHELLS_DIR"/contrib-*; do
   [ -d "$dir" ] || continue
   name="$(basename "$dir")"
   cnb_url="https://cnb.cool/$CNB_GROUP/$name.git"
@@ -94,7 +94,7 @@ if [ "${#preflight_failures[@]}" -gt 0 ]; then
 fi
 
 failures=()
-for dir in "$SHELLS_DIR"/contrib-arcade-*; do
+for dir in "$SHELLS_DIR"/contrib-*; do
   [ -d "$dir" ] || continue
   name="$(basename "$dir")"
   echo "▸ $name"

@@ -3,7 +3,7 @@ import { renderGameplay, type GameplayFactory } from "./engine";
 import {
   bomberman,
   breakout,
-  galaga,
+  spaceInvaders,
   minesweeper,
   pacman,
   puzzleBobble,
@@ -14,7 +14,7 @@ import {
 export const gameplayFactories = {
   pacman,
   breakout,
-  galaga,
+  "space-invaders": spaceInvaders,
   "puzzle-bobble": puzzleBobble,
   bomberman,
   minesweeper,

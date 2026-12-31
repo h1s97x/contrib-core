@@ -1,31 +1,31 @@
 import type { Board } from "../shared";
 
 /** 1~3 HP，由贡献格热度档位换算（1→1、2→2、3/4→3）。 */
-export type GalagaTier = 1 | 2 | 3;
-export type GalagaKind = "drone" | "cluster" | "boss";
+export type SpaceInvadersTier = 1 | 2 | 3;
+export type SpaceInvadersKind = "drone" | "cluster" | "boss";
 
-export type GalagaStage = {
+export type SpaceInvadersStage = {
   /** 剩余 HP 对应的精灵形态（3=boss、2=cluster、1=drone）。 */
-  kind: GalagaKind;
-  hp: GalagaTier;
+  kind: SpaceInvadersKind;
+  hp: SpaceInvadersTier;
   startFrame: number;
   endFrame: number;
 };
 
-export type GalagaEnemy = {
+export type SpaceInvadersEnemy = {
   key: string;
   x: number;
   y: number;
   column: number;
   row: number;
-  tier: GalagaTier;
-  kind: GalagaKind;
+  tier: SpaceInvadersTier;
+  kind: SpaceInvadersKind;
   hitFrames: number[];
   killFrame: number | null;
-  stages: GalagaStage[];
+  stages: SpaceInvadersStage[];
 };
 
-export type GalagaBullet = {
+export type SpaceInvadersBullet = {
   id: number;
   column: number;
   row: number;
@@ -34,7 +34,7 @@ export type GalagaBullet = {
   impactFrame: number;
 };
 
-export type GalagaBurst = {
+export type SpaceInvadersBurst = {
   frame: number;
   x: number;
   y: number;
@@ -46,11 +46,11 @@ export type GalagaBurst = {
   angle: number;
 };
 
-export type GalagaSim = {
+export type SpaceInvadersSim = {
   totalFrames: number;
-  enemies: GalagaEnemy[];
-  bullets: GalagaBullet[];
-  bursts: GalagaBurst[];
+  enemies: SpaceInvadersEnemy[];
+  bullets: SpaceInvadersBullet[];
+  bursts: SpaceInvadersBurst[];
   /** 飞船横向轨道的折线压缩点（列坐标可带小数）。 */
   ship: { frame: number; x: number }[];
   kills: number;
@@ -64,7 +64,7 @@ type Target = {
   key: string;
   column: number;
   row: number;
-  tier: GalagaTier;
+  tier: SpaceInvadersTier;
 };
 
 type MoveAction = { kind: "move"; column: number };
@@ -93,7 +93,7 @@ type Phase = {
  * 横移匀速、单次最多 10 帧、子弹飞 5 帧、两发最小间隔 2 帧、收尾 5 帧。
  * 20fps（50ms/帧）下即正常速度；4800 帧上限与参考项目默认值一致。
  */
-export const GALAGA_MOTION = {
+export const SPACE_INVADERS_MOTION = {
   shipStep: 2,
   maxTravelFrames: 10,
   bulletFrames: 5,
@@ -101,19 +101,19 @@ export const GALAGA_MOTION = {
   tailFrames: 5,
 } as const;
 
-export const GALAGA_MAX_FRAMES = 4800;
-export const GALAGA_SEED = 1;
+export const SPACE_INVADERS_MAX_FRAMES = 4800;
+export const SPACE_INVADERS_SEED = 1;
 
 /** 20px 格子对应的爆炸半径（参考项目按 16px 格 ×1.5 / ×0.6 标定）。 */
 const BURST_DEAD_RADIUS = 30;
 const BURST_HIT_RADIUS = 12;
 const EXPLOSION_FRAMES = 6;
 
-const kindOf = (hp: number): GalagaKind =>
+const kindOf = (hp: number): SpaceInvadersKind =>
   hp >= 3 ? "boss" : hp === 2 ? "cluster" : "drone";
 
-const tierOfLevel = (level: number): GalagaTier =>
-  Math.max(1, Math.min(3, Math.round(level))) as GalagaTier;
+const tierOfLevel = (level: number): SpaceInvadersTier =>
+  Math.max(1, Math.min(3, Math.round(level))) as SpaceInvadersTier;
 
 /** xorshift32：同一 seed 必得同一发射顺序与爆炸角度。 */
 const seededRandom = (seed: number): (() => number) => {
@@ -196,7 +196,7 @@ type Flying = { action: FireAction; born: number };
  * 在飞子弹按最小间隔连续注入、不等前一颗命中，允许同屏多弹。
  */
 const expand = (actions: PlanAction[], startColumn: number): Phase[] => {
-  const params = GALAGA_MOTION;
+  const params = SPACE_INVADERS_MOTION;
   const phases: Phase[] = [];
   let index = 0;
   let frame = 0;
@@ -271,12 +271,12 @@ const expand = (actions: PlanAction[], startColumn: number): Phase[] => {
       index >= actions.length &&
       flying.length === 0 &&
       !travel &&
-      frame < GALAGA_MAX_FRAMES
+      frame < SPACE_INVADERS_MAX_FRAMES
     ) {
       tail += 1;
       if (tail > params.tailFrames) return phases;
     }
-    if (frame >= GALAGA_MAX_FRAMES) return phases;
+    if (frame >= SPACE_INVADERS_MAX_FRAMES) return phases;
   }
 };
 
@@ -298,16 +298,16 @@ const compressTrack = (
   return out;
 };
 
-export const simulateGalaga = (board: Board): GalagaSim => {
+export const simulateSpaceInvaders = (board: Board): SpaceInvadersSim => {
   const targets: Target[] = [];
-  const enemyByKey = new Map<string, GalagaEnemy>();
+  const enemyByKey = new Map<string, SpaceInvadersEnemy>();
   for (let x = 0; x < board.w; x++) {
     for (let y = 0; y < board.h; y++) {
       const level = board.levels[x]?.[y] ?? 0;
       if (level <= 0) continue;
       const tier = tierOfLevel(level);
       const key = `${x}:${y}`;
-      const enemy: GalagaEnemy = {
+      const enemy: SpaceInvadersEnemy = {
         key,
         x,
         y,
@@ -324,16 +324,16 @@ export const simulateGalaga = (board: Board): GalagaSim => {
     }
   }
 
-  const actions = buildPlan(targets, GALAGA_SEED);
+  const actions = buildPlan(targets, SPACE_INVADERS_SEED);
   const phases = expand(actions, Math.floor(board.w / 2));
   const totalFrames = phases.length;
 
-  const burstRandom = seededRandom(GALAGA_SEED);
+  const burstRandom = seededRandom(SPACE_INVADERS_SEED);
   const hpLeft = new Map<string, number>();
   for (const target of targets) hpLeft.set(target.key, target.tier);
-  const bulletById = new Map<number, GalagaBullet>();
-  const bullets: GalagaBullet[] = [];
-  const bursts: GalagaBurst[] = [];
+  const bulletById = new Map<number, SpaceInvadersBullet>();
+  const bullets: SpaceInvadersBullet[] = [];
+  const bursts: SpaceInvadersBurst[] = [];
   const rawShip: { frame: number; x: number }[] = [];
   let maxConcurrentBullets = 0;
   let hitCount = 0;
@@ -345,13 +345,13 @@ export const simulateGalaga = (board: Board): GalagaSim => {
     for (const flight of phase.bullets) {
       if (bulletById.has(flight.action.id)) continue;
       const enemy = enemyByKey.get(flight.action.target)!;
-      const bullet: GalagaBullet = {
+      const bullet: SpaceInvadersBullet = {
         id: flight.action.id,
         column: flight.action.column,
         row: enemy.row,
         target: flight.action.target,
         spawnFrame: frameIndex,
-        impactFrame: frameIndex + GALAGA_MOTION.bulletFrames,
+        impactFrame: frameIndex + SPACE_INVADERS_MOTION.bulletFrames,
       };
       bulletById.set(flight.action.id, bullet);
       bullets.push(bullet);
@@ -399,7 +399,7 @@ export const simulateGalaga = (board: Board): GalagaSim => {
       if (hit > start && hp > 0) {
         placed.stages.push({
           kind: kindOf(hp),
-          hp: hp as GalagaTier,
+          hp: hp as SpaceInvadersTier,
           startFrame: start,
           endFrame: hit,
         });
@@ -410,7 +410,7 @@ export const simulateGalaga = (board: Board): GalagaSim => {
     if (hp > 0) {
       placed.stages.push({
         kind: kindOf(hp),
-        hp: hp as GalagaTier,
+        hp: hp as SpaceInvadersTier,
         startFrame: start,
         endFrame: totalFrames,
       });

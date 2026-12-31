@@ -6,7 +6,7 @@ import type { Cell } from "../sources";
 import type { Grid, Snake } from "../types";
 import { bombermanRenderer } from "./games/bomberman/renderer";
 import { breakoutRenderer } from "./games/breakout/renderer";
-import { galagaRenderer } from "./games/galaga/renderer";
+import { spaceInvadersRenderer } from "./games/space-invaders/renderer";
 import { minesweeperRenderer } from "./games/minesweeper/renderer";
 import { pacmanRenderer } from "./games/pacman/renderer";
 import { puzzleBobbleRenderer } from "./games/puzzle-bobble/renderer";
@@ -20,7 +20,7 @@ export const renderers = {
   mosaic: mosaicRenderer,
   pacman: pacmanRenderer,
   breakout: breakoutRenderer,
-  galaga: galagaRenderer,
+  "space-invaders": spaceInvadersRenderer,
   "puzzle-bobble": puzzleBobbleRenderer,
   bomberman: bombermanRenderer,
   minesweeper: minesweeperRenderer,
@@ -76,7 +76,7 @@ export { mosaicRenderer };
 export { pacmanRenderer };
 export { arcadeSnakeRenderer };
 export { breakoutRenderer };
-export { galagaRenderer };
+export { spaceInvadersRenderer };
 export { minesweeperRenderer };
 export { puzzleBobbleRenderer };
 export { bombermanRenderer };

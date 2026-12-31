@@ -12,7 +12,7 @@
 
 | | 开发 | 分发 |
 | --- | --- | --- |
-| 仓库数 | 1（`contrib-core`，CNB 为 canonical，GitHub 为镜像） | 8（`contrib-arcade-<game>`） |
+| 仓库数 | 1（`contrib-core`，CNB 为 canonical，GitHub 为镜像） | 8（`contrib-arcade-<game>`，其中 space-invaders 为 `contrib-space-invaders`） |
 | 内容 | 全部源码、测试、CI、模板、发布脚本 | 由模板生成的 `action.yml` / README / CONTRIBUTING / LICENSE / tag |
 | 可写性 | 唯一可写处，唯一收 PR / issue 的地方 | **只读派生产物**，只由发布流水线推送 |
 | 变化来源 | 人（review 后合并） | 机器（打 tag 后重跑 scaffold + publish） |
@@ -180,7 +180,7 @@ contrib-core/                       # 唯一可写仓库
 ### 现状（2026-12-30 核对）
 
 - **CNB `h1s97x/plugins/contrib-core` 是唯一开发仓库**，也是唯一 CI 入口：校验流水线为统一 `lint / typecheck / test`（profile `bun`），GitHub Actions 校验 workflow 已移除；push 到 `main` 经 `sync-to-github` 同步到 GitHub 镜像。
-- **分发通道**：8 个 `contrib-arcade-<game>` 壳仓库 + 历史渠道仓库 `contrib-snake`（**未归档**，仍为 snake 分发通道；README 顶部旧 Archived 提示为过期信息，本轮清理）。壳内只读产物与模板生成文件保持一致，引用 `contrib-core@v3.6.0`。
+- **分发通道**：8 个壳仓库（`contrib-arcade-<game>`，其中 space-invaders 为 `contrib-space-invaders`） + 历史渠道仓库 `contrib-snake`（**未归档**，仍为 snake 分发通道；README 顶部旧 Archived 提示为过期信息，本轮清理）。壳内只读产物与模板生成文件保持一致，引用 `contrib-core@v3.6.0`。
 - **产物与预览**：core 根目录 `demo.svg` / `demo-dark.svg`；8 个壳各自 `<game>.svg` / `<game>-dark.svg`，全部由 `scripts/render-demo.ts` 固定种子离线生成，无需外部凭据。
 - **README 内嵌本地预览**：core 与 8 个壳都用 `<picture>` 指向仓库内 SVG，并带生成/验证说明。
 - **测试与校验**：core `bun run type` 0 错、`bun test` **98 个离线测试通过**（含新增发布预检测试与 scaffold `.cnb.yml` 断言）；`verify-shells.ts` 校验 8 壳产物、首帧 371 格、README 引用、tag 锁定和 `.cnb.yml` 结构。
